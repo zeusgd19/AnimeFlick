@@ -6,10 +6,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Build.VERSION_CODES.TIRAMISU
 import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import android.widget.Toast
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -92,27 +92,57 @@ suspend fun checkForUpdateFromGitHub(context: Context): String? {
     }
 }
 
-@RequiresApi(TIRAMISU)
+/**
+ * Descarga el APK con DownloadManager y abre el instalador al terminar.
+ * - El aviso de "descarga completada" lo envía el proceso de descargas del sistema,
+ *   así que el receptor tiene que ser EXPORTED (con NOT_EXPORTED no llegaba en Android 14).
+ * - Funciona desde Android 7 (antes exigía Android 13 y fallaba en versiones antiguas).
+ * - Si falta el permiso de "instalar apps desconocidas", abre esa pantalla de Ajustes.
+ */
 fun downloadAndInstall(context: Context, url: String) {
+    val appContext = context.applicationContext
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !appContext.packageManager.canRequestPackageInstalls()
+    ) {
+        Toast.makeText(context, "Permite instalar apps de AnimeFlick y vuelve a pulsar Actualizar", Toast.LENGTH_LONG).show()
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${appContext.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        return
+    }
+
     val request = DownloadManager.Request(Uri.parse(url))
-    request.setTitle("Actualización de AnimeFlick")
-    request.setDescription("Descargando nueva versión...")
-    request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AnimeFlick-latest.apk")
-    request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        .setTitle("Actualización de AnimeFlick")
+        .setDescription("Descargando nueva versión...")
+        .setMimeType("application/vnd.android.package-archive")
+        .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, "AnimeFlick-${System.currentTimeMillis()}.apk")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+    val manager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val downloadId = manager.enqueue(request)
+    Toast.makeText(context, "Descargando actualización...", Toast.LENGTH_SHORT).show()
 
     val onComplete = object : BroadcastReceiver() {
         override fun onReceive(ctxt: Context, intent: Intent) {
+            if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != downloadId) return
+            runCatching { appContext.unregisterReceiver(this) }
+            val uri = manager.getUriForDownloadedFile(downloadId)
+            if (uri == null) {
+                Toast.makeText(appContext, "No se pudo descargar la actualización", Toast.LENGTH_LONG).show()
+                return
+            }
             val installIntent = Intent(Intent.ACTION_VIEW)
-            installIntent.setDataAndType(
-                manager.getUriForDownloadedFile(downloadId),
-                "application/vnd.android.package-archive"
-            )
-            installIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-            context.startActivity(installIntent)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { appContext.startActivity(installIntent) }
         }
     }
-    context.registerReceiver(onComplete, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-        Context.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(
+        appContext,
+        onComplete,
+        IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+        ContextCompat.RECEIVER_EXPORTED
+    )
 }

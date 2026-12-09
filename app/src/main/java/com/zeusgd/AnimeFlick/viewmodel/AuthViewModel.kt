@@ -21,6 +21,7 @@ import com.zeusgd.AnimeFlick.FavoriteAnimes
 import com.zeusgd.AnimeFlick.FollowedAnimes
 import com.zeusgd.AnimeFlick.PausedAnimes
 import com.zeusgd.AnimeFlick.SeenEpisodes
+import com.zeusgd.AnimeFlick.data.remote.SupabaseApiService
 import com.zeusgd.AnimeFlick.data.repository.AuthRepository
 import com.zeusgd.AnimeFlick.model.AnimeSearched
 import com.zeusgd.AnimeFlick.model.toProto
@@ -30,6 +31,7 @@ import com.zeusgd.AnimeFlick.model.toProtoPaused
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class AuthViewModel(app: Application) : AndroidViewModel(app) {
@@ -81,6 +83,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun checkLoginStatus(sharedPreferences: SharedPreferences) {
         val token = sharedPreferences.getString("access_token", null)
         _isLoggedIn.value = token != null
+        _username.value = sharedPreferences.getString("username", null).orEmpty()
     }
 
     fun setLoggedIn(value: Boolean) {
@@ -101,6 +104,8 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun getUsername(): String {
         return repo.getUsername().toString()
     }
+
+    fun getEmail(): String = repo.getEmail().orEmpty()
 
     fun getUserId(): String {
         return repo.getUserId().toString()
@@ -309,10 +314,10 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun signIn(email: String, password: String, onSuccess: () -> Unit, username: String) {
+    fun signIn(email: String, password: String, onSuccess: () -> Unit, username: String = "") {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            val res = repo.signIn(email, password, username)
+            val res = repo.signIn(email.trim(), password)
             if (res.isSuccess) {
                 _uiState.value = _uiState.value.copy(isLoading = false)
                 onSuccess()
@@ -368,7 +373,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             val accessToken = getAccessToken()
             val refreshToken = getRefreshToken()
 
-            val result = repo.setAnimeProgress(anime, status, accessToken, refreshToken, context)
+            val result = repo.setAnimeProgress(anime, normalizeProgressStatus(status), accessToken, refreshToken, context)
             result.onSuccess {
                 Log.d("Progress", "Anime añadido correctamente")
             }.onFailure {
@@ -404,6 +409,181 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure {
                 Log.e("Watched", "Error al eliminar episodio visto", it)
             }
+        }
+    }
+
+    /**
+     * Tras iniciar sesión: sube a la cuenta lo que el usuario guardó sin sesión
+     * (favoritos, listas y vistos) y después descarga todo del servidor.
+     * Sin esto, la descarga sustituía las listas locales y se perdían.
+     */
+    fun mergeLocalIntoAccount(context: Context) {
+        if (!_isLoggedIn.value || isSyncing) return
+        isSyncing = true
+        viewModelScope.launch {
+            try {
+                val access = getAccessToken()
+                val refresh = getRefreshToken()
+                val favs = context.favoritesDataStore.data.first().animesList
+                val remoteFavs = repo.getFavorites(access, refresh, context).getOrNull().orEmpty().map { it.slug }.toSet()
+                favs.filter { it.slug !in remoteFavs }.forEach { f ->
+                    repo.addFavorite(AnimeSearched(f.title, f.cover, f.slug, f.rating, f.type), access, refresh, context)
+                }
+                context.followedDataStore.data.first().animesList.forEach { a ->
+                    repo.setAnimeProgress(AnimeSearched(a.title, a.cover, a.slug, a.rating, a.type), "watching", access, refresh, context)
+                }
+                context.pausedDataStore.data.first().animesList.forEach { a ->
+                    repo.setAnimeProgress(AnimeSearched(a.title, a.cover, a.slug, a.rating, a.type), "paused", access, refresh, context)
+                }
+                context.completedDataStore.data.first().animesList.forEach { a ->
+                    repo.setAnimeProgress(AnimeSearched(a.title, a.cover, a.slug, a.rating, a.type), "completed", access, refresh, context)
+                }
+                val seen = context.seenEpisodesDataStore.data.first().episodeSlugsList
+                if (seen.isNotEmpty()) {
+                    val remoteSeen = repo.getWatchedEpisodes(access, refresh).getOrNull().orEmpty().toSet()
+                    seen.filter { it !in remoteSeen }.chunked(200).forEach { repo.addWatchedBatch(it) }
+                }
+            } catch (e: Exception) {
+                Log.e("AuthVM", "Error subiendo datos locales", e)
+            }
+            try {
+                loadAllFromServer(context)
+                lastSyncedAt = System.currentTimeMillis()
+            } finally {
+                isSyncing = false
+            }
+        }
+    }
+
+    /** Marca o desmarca varios episodios de una vez (como "marcar todos" en la web). */
+    fun setWatchedBatch(episodeSlugs: List<String>, watched: Boolean) {
+        if (!_isLoggedIn.value || episodeSlugs.isEmpty()) return
+        viewModelScope.launch {
+            val result = if (watched) repo.addWatchedBatch(episodeSlugs) else repo.deleteWatchedBatch(episodeSlugs)
+            result.onFailure { Log.e("Watched", "Error en batch de vistos", it) }
+        }
+    }
+
+    // ---- Comentarios (igual que la sección de comentarios de /watch en la web) ----
+
+    data class CommentsUiState(
+        val episodeSlug: String? = null,
+        val isLoading: Boolean = false,
+        val isSending: Boolean = false,
+        val comments: List<SupabaseApiService.Comment> = emptyList(),
+        val error: String? = null
+    )
+
+    private val _comments = MutableStateFlow(CommentsUiState())
+    val comments: StateFlow<CommentsUiState> = _comments.asStateFlow()
+
+    fun loadComments(episodeSlug: String) {
+        _comments.value = CommentsUiState(episodeSlug = episodeSlug, isLoading = true)
+        viewModelScope.launch {
+            repo.getComments(episodeSlug)
+                .onSuccess { list ->
+                    if (_comments.value.episodeSlug == episodeSlug) {
+                        _comments.value = _comments.value.copy(
+                            isLoading = false,
+                            comments = list.sortedByDescending { it.created_at.orEmpty() }
+                        )
+                    }
+                }
+                .onFailure {
+                    _comments.value = _comments.value.copy(isLoading = false, error = it.message)
+                }
+        }
+    }
+
+    fun postComment(content: String, onDone: (Boolean, String?) -> Unit) {
+        val slug = _comments.value.episodeSlug ?: return
+        val text = content.trim()
+        if (text.isEmpty()) return
+        _comments.value = _comments.value.copy(isSending = true)
+        viewModelScope.launch {
+            val res = repo.addComment(slug, text)
+            _comments.value = _comments.value.copy(isSending = false)
+            if (res.isSuccess) {
+                onDone(true, null)
+                loadComments(slug)
+            } else {
+                onDone(false, res.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    fun deleteComment(id: Long) {
+        val before = _comments.value
+        _comments.value = before.copy(comments = before.comments.filterNot { it.id == id })
+        viewModelScope.launch {
+            repo.deleteComment(id).onFailure {
+                _comments.value = before.copy(error = it.message)
+            }
+        }
+    }
+
+    fun clearComments() {
+        _comments.value = CommentsUiState()
+    }
+
+    // ---- Perfil: estadísticas y ajustes de cuenta (UserSettings de la web) ----
+
+    private val _stats = MutableStateFlow<SupabaseApiService.StatsResponse?>(null)
+    val stats: StateFlow<SupabaseApiService.StatsResponse?> = _stats.asStateFlow()
+
+    private val _statsLoading = MutableStateFlow(false)
+    val statsLoading: StateFlow<Boolean> = _statsLoading.asStateFlow()
+
+    private val _username = MutableStateFlow(repo.getUsername().orEmpty())
+    val username: StateFlow<String> = _username.asStateFlow()
+
+    fun loadStats() {
+        if (!_isLoggedIn.value) return
+        _statsLoading.value = true
+        viewModelScope.launch {
+            repo.getStats()
+                .onSuccess { _stats.value = it }
+                .onFailure { Log.e("Stats", "Error al cargar estadísticas", it) }
+            _statsLoading.value = false
+        }
+    }
+
+    fun updateUsername(newName: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repo.updateUsername(newName.trim())
+                .onSuccess {
+                    _username.value = newName.trim()
+                    onResult(true, "Nombre actualizado")
+                }
+                .onFailure { onResult(false, it.message ?: "No se pudo cambiar el nombre") }
+        }
+    }
+
+    fun updateEmail(newEmail: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repo.updateEmail(newEmail.trim())
+                .onSuccess { onResult(true, "Te hemos enviado un correo a la nueva dirección para confirmar el cambio") }
+                .onFailure { onResult(false, it.message ?: "No se pudo cambiar el correo") }
+        }
+    }
+
+    fun updatePassword(newPassword: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repo.updatePassword(newPassword)
+                .onSuccess { onResult(true, "Contraseña actualizada") }
+                .onFailure { onResult(false, it.message ?: "No se pudo cambiar la contraseña") }
+        }
+    }
+
+    fun deleteAccount(context: Context, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repo.deleteAccount()
+                .onSuccess {
+                    logout(context)
+                    _isLoggedIn.value = false
+                    onResult(true, "Cuenta eliminada")
+                }
+                .onFailure { onResult(false, it.message ?: "No se pudo eliminar la cuenta") }
         }
     }
 
@@ -453,6 +633,9 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         _completed.value = emptyList()
         _paused.value = emptyList()
         _watchedEpisodes.value = emptyList()
+        _stats.value = null
+        _username.value = ""
+        _isLoggedIn.value = false
     }
 
     fun setShowVerifyEmailScreen(value: Boolean) {
@@ -462,4 +645,15 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowEmailChangePasswordScreen(value: Boolean) {
         showEmailChangePasswordScreen.value = value
     }
+}
+
+/**
+ * El backend guarda el progreso con los valores que envía la web:
+ * "watching", "completed", "paused" o "none".
+ */
+fun normalizeProgressStatus(status: String): String = when (status.trim().lowercase()) {
+    "watching", "viendo", "siguiendo" -> "watching"
+    "completed", "completado" -> "completed"
+    "paused", "en pausa", "pausa" -> "paused"
+    else -> "none"
 }

@@ -1,5 +1,12 @@
 package com.zeusgd.AnimeFlick.ui.auth
 
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
+import com.zeusgd.AnimeFlick.ui.theme.Shape2xl
+import com.zeusgd.AnimeFlick.ui.theme.Shape3xl
+import com.zeusgd.AnimeFlick.ui.theme.ShapeXl
+import com.zeusgd.AnimeFlick.ui.theme.afTextFieldColors
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,14 +71,11 @@ fun LoginScreenContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val gradient = Brush.verticalGradient(
-        listOf(Color(0xFF111111), Color(0xFF1E1E1E), Color(0xFF232323))
-    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(gradient)
+            .background(AfColors.Background)
             .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
 
@@ -98,11 +102,19 @@ fun LoginScreenContent(
         ) {
             Spacer(Modifier.height(28.dp))
 
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(com.zeusgd.AnimeFlick.R.drawable.logo_a),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(ShapeXl)
+            )
+
             // Marca
             Text(
                 text = "AnimeFlick",
                 color = Color.White,
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.padding(top = 12.dp)
             )
 
@@ -123,9 +135,10 @@ fun LoginScreenContent(
             // Tarjeta / panel
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF2B2B2B)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                shape = MaterialTheme.shapes.large
+                colors = CardDefaults.cardColors(containerColor = AfColors.Card),
+                border = androidx.compose.foundation.BorderStroke(1.dp, AfColors.Border),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                shape = Shape3xl
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     // Email
@@ -140,6 +153,8 @@ fun LoginScreenContent(
                             imeAction = ImeAction.Next
                         ),
                         textStyle = TextStyle(Color.White),
+                        shape = Shape2xl,
+                        colors = afTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -158,6 +173,8 @@ fun LoginScreenContent(
                                     imeAction = ImeAction.Next
                                 ),
                                 textStyle = TextStyle(Color.White),
+                                shape = Shape2xl,
+                                colors = afTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -178,7 +195,7 @@ fun LoginScreenContent(
                             val label = if (state.isPasswordVisible) "Ocultar" else "Mostrar"
                             Text(
                                 text = label,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = AfColors.Foreground,
                                 modifier = Modifier
                                     .padding(end = 4.dp)
                                     .clickable { onTogglePasswordVisibility() }
@@ -193,6 +210,8 @@ fun LoginScreenContent(
                             onDone = { if (state.isLoginMode) onSubmit() }
                         ),
                         textStyle = TextStyle(Color.White),
+                        shape = Shape2xl,
+                        colors = afTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -216,6 +235,8 @@ fun LoginScreenContent(
                                     onDone = { onSubmit() }
                                 ),
                                 textStyle = TextStyle(Color.White),
+                                shape = Shape2xl,
+                                colors = afTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -237,6 +258,11 @@ fun LoginScreenContent(
                     Button(
                         onClick = onSubmit,
                         enabled = !state.isLoading,
+                        shape = Shape2xl,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AfColors.Foreground,
+                            contentColor = AfColors.Background
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -247,7 +273,7 @@ fun LoginScreenContent(
                                     .size(20.dp)
                                     .alpha(0.85f),
                                 strokeWidth = 2.dp,
-                                color = Color.White
+                                color = AfColors.Background
                             )
                         } else {
                             Text(if (state.isLoginMode) "Iniciar sesión" else "Crear cuenta")
@@ -258,7 +284,7 @@ fun LoginScreenContent(
                     AnimatedVisibility(visible = state.isLoginMode) {
                         Text(
                             text = "¿Has olvidado la contraseña?",
-                            color = MaterialTheme.colorScheme.primary,
+                            color = AfColors.Foreground,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
                                 .padding(top = 10.dp)
@@ -279,7 +305,7 @@ fun LoginScreenContent(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = if (state.isLoginMode) "Regístrate" else "Inicia sesión",
-                    color = MaterialTheme.colorScheme.primary,
+                    color = AfColors.Foreground,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { onToggleMode() }
                 )
@@ -288,6 +314,18 @@ fun LoginScreenContent(
     }
 }
 
+
+/** Validación previa al envío (la web valida lo mismo en register-form). */
+fun validateAuthForm(ui: LoginUiState): String? {
+    val email = ui.email.trim()
+    if (email.isEmpty() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) return "Introduce un correo válido"
+    if (ui.password.isEmpty()) return "Introduce la contraseña"
+    if (ui.isLoginMode) return null
+    if (ui.username.trim().length < 3) return "El nombre de usuario debe tener al menos 3 caracteres"
+    if (ui.password.length < 6) return "La contraseña debe tener al menos 6 caracteres"
+    if (ui.password != ui.confirmPassword) return "Las contraseñas no coinciden"
+    return null
+}
 
 // ---------------------------------------------------------
 // Real screen wrapper (gestiona estado y conecta lógica)
@@ -308,7 +346,7 @@ fun LoginScreen(
     when {
         showVerifyScreen -> {
             VerifyEmailScreen(
-                email = ui.username,
+                email = ui.email,
                 onBackToLogin = {
                     authViewModel.setShowVerifyEmailScreen(false)
                 }
@@ -345,10 +383,13 @@ fun LoginScreen(
                         ui.copy(isLoginMode = !ui.isLoginMode, error = null)
                 },
                 onSubmit = {
-                    if (ui.isLoginMode) {
+                    val error = validateAuthForm(ui)
+                    if (error != null) {
+                        authViewModel._uiState.value = ui.copy(error = error)
+                    } else if (ui.isLoginMode) {
                         authViewModel.signIn(ui.email, ui.password, onLoginSuccess, ui.username)
                     } else {
-                        authViewModel.signUp(ui.email, ui.password, ui.username)
+                        authViewModel.signUp(ui.email.trim(), ui.password, ui.username.trim())
                     }
                 },
                 onUsernameChange = { authViewModel._uiState.value = ui.copy(username = it, error = null) },

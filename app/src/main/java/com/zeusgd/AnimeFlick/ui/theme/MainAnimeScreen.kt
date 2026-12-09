@@ -1,276 +1,58 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
-import TokenStorePrefs
 import android.content.Context
-import android.content.SharedPreferences
-import android.os.Build.VERSION_CODES.TIRAMISU
-import androidx.annotation.RequiresApi
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import checkForUpdateFromGitHub
+import com.zeusgd.AnimeFlick.MainActivity
 import com.zeusgd.AnimeFlick.R
 import com.zeusgd.AnimeFlick.Screen
-import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
-import kotlinx.coroutines.launch
-import checkForUpdateFromGitHub
-import com.android.dx.Local
+import com.zeusgd.AnimeFlick.getLabel
+import com.zeusgd.AnimeFlick.model.AnimeSearched
 import com.zeusgd.AnimeFlick.ui.auth.AuthViewModel
 import com.zeusgd.AnimeFlick.ui.auth.LoginScreen
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
+import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
 import downloadAndInstall
 import getUpdatedInfo
 
-// ----------------------
-// UI Model
-// ----------------------
-data class DrawerItemUi(
-    val icon: @Composable (() -> Unit),
-    val label: String
-)
-
-// ----------------------
-// UI Pura
-// ----------------------
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MainAnimeScreenContent(
-    // Top bar
-    showTopBar: Boolean,
-    titleText: String,
-    isSearching: Boolean,
-    searchQuery: String,
-    onToggleSearch: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    searchPlaceholder: String,
-
-    // Drawer
-    drawerItems: List<DrawerItemUi>,
-    onDrawerItemClick: (index: Int) -> Unit,
-    drawerHeader: @Composable () -> Unit,
-    showLoginAction: Boolean,
-    onLoginClick: () -> Unit,
-    onLogoutClick: () -> Unit,
-    username: String,
-
-    // Update dialog
-    showUpdateDialog: Boolean,
-    updateInfo: String?,
-    onConfirmUpdate: () -> Unit,
-    onDismissUpdate: () -> Unit,
-
-    // Bottom bar
-    showBottomBar: Boolean,
-    bottomBar: @Composable () -> Unit,
-
-    // Content
-    content: @Composable () -> Unit,
-    context: Context
-) {
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val sharedPreferences = remember {
-        context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE)
-    }
-
-    if (showUpdateDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissUpdate,
-            title = { Text("Actualización disponible") },
-            text = {
-                Column {
-                    Text("¿Quieres actualizar la app ahora?")
-                    Spacer(Modifier.height(8.dp))
-                    Text("Novedades:", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                    updateInfo?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmUpdate) { Text("Actualizar") }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissUpdate) { Text("Más tarde") }
-            }
-        )
-    }
-
-    ModalNavigationDrawer(
-            drawerState = drawerState,
-            scrimColor = Color.Black.copy(alpha = 0.5f),
-            drawerContent = {
-                ModalDrawerSheet(
-                    modifier = Modifier.width(300.dp),
-                    drawerContainerColor = Color(0xFF141414)
-                ) {
-                    // Header (slot)
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFF0A0A0A))
-                            .height(150.dp)
-                            .fillMaxWidth()
-                    ) { drawerHeader() }
-
-                    drawerItems.forEachIndexed { index, item ->
-                        NavigationDrawerItem(
-                            icon = item.icon,
-                            label = { Text(item.label) },
-                            selected = false,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onDrawerItemClick(index)
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                unselectedContainerColor = Color.Transparent,
-                                unselectedIconColor = Color(0xFFB3B3B3),
-                                unselectedTextColor = Color(0xFFB3B3B3)
-                            ),
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    if (showLoginAction) {
-                        // Botón abajo a la izquierda
-                        TextButton(
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onLoginClick()
-                            },
-                            modifier = Modifier
-                                .padding(start = 12.dp, bottom = 12.dp)
-                                .align(Alignment.Start)
-                        ) {
-                            Icon(Icons.Default.Login, contentDescription = null, tint = Color.White)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Iniciar sesión", color = Color.White)
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFFB3B3B3))
-                                Spacer(Modifier.width(8.dp))
-                                Text(username, color = Color(0xFFB3B3B3))
-                            }
-
-                            TextButton(
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    onLogoutClick()
-                                }
-                            ) {
-                                Icon(Icons.Default.Logout, contentDescription = null, tint = Color(0xFFE50914))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Cerrar Sesión", color = Color(0xFFE50914))
-                            }
-                        }
-
-                    }
-                }
-          }
-    ) {
-        Scaffold(
-            containerColor = Color(0xFF0A0A0A),
-            topBar = {
-                if (showTopBar) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color(0xFF0A0A0A),
-                            titleContentColor = Color.White,
-                            actionIconContentColor = Color.White,
-                            navigationIconContentColor = Color.White
-                        ),
-                        title = {
-                            if (isSearching) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = onSearchQueryChange,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text(text = searchPlaceholder, color = Color.Gray) },
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color.Transparent,
-                                        unfocusedBorderColor = Color.Transparent,
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
-                                    )
-                                )
-                            } else {
-                                Text(text = titleText)
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = onToggleSearch) {
-                                Icon(
-                                    imageVector = if (isSearching) Icons.Default.Close else Icons.Default.Search,
-                                    contentDescription = "Buscar"
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "Menú"
-                                )
-                            }
-                        }
-                    )
-                }
-            },
-            bottomBar = {
-                if (showBottomBar) bottomBar()
-            }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding)) {
-                content()
-            }
-        }
-    }
-}
-
-// ----------------------
-// Wrapper
-// ----------------------
-@RequiresApi(TIRAMISU)
+/**
+ * Contenedor principal: cabecera (logo, buscador y menú de usuario como el header de la web),
+ * contenido de la sección y barra inferior. La ficha y el login ocupan toda la pantalla.
+ */
 @Composable
 fun MainAnimeScreen(
     context: Context,
@@ -279,256 +61,350 @@ fun MainAnimeScreen(
     authViewModel: AuthViewModel
 ) {
     val isLoggedIn by authViewModel.isLoggedIn.collectAsState()
-    val sharedPreferences = remember {
-        context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE)
-    }
-
-    // Verificamos si ya hay sesión guardada
-    LaunchedEffect(Unit) {
-        authViewModel.checkLoginStatus(sharedPreferences)
-    }
-
-    // Si está logueado → sigue el contenido normal
-    val screen by remember { derivedStateOf { viewModel.currentScreen } }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    var apkUrl by remember { mutableStateOf<String?>(null) }
-    var info by remember { mutableStateOf<String?>(null) }
-
-    // Ocultamos la status bar y comprobamos updates
-    LaunchedEffect(Unit) {
-        WindowInsetsControllerCompat(window, window.decorView).let { controller ->
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-
-        val url = checkForUpdateFromGitHub(context)
-        val updatedInfo = getUpdatedInfo()
-        if (url != null) {
-            apkUrl = url
-            info = updatedInfo
-        }
-    }
-
-    val selectedAnime = viewModel.selectedAnime
-    val showTopBar = screen != Screen.Ajustes && selectedAnime == null
-    val showBottomBar = selectedAnime == null
-
+    val username by authViewModel.username.collectAsState()
+    val sharedPreferences = remember { context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE) }
+    val screen = viewModel.currentScreen
     val showLoginScreen by authViewModel.showLoginScreen
 
-    if (showLoginScreen) {
-        // Si no está logueado o está forzando el login manual
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-        ) {
-            LoginScreen(
+    var isSearching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var apkUrl by remember { mutableStateOf<String?>(null) }
+    var updateInfo by remember { mutableStateOf<String?>(null) }
+    var justLoggedIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        authViewModel.checkLoginStatus(sharedPreferences)
+        viewModel.ensureHomeLoaded()
+        runCatching {
+            val url = checkForUpdateFromGitHub(context)
+            if (url != null) {
+                apkUrl = url
+                updateInfo = getUpdatedInfo()
+            }
+        }
+    }
+
+    // Atrás cierra la búsqueda antes de cambiar de sección
+    DisposableEffect(isSearching) {
+        (context as? MainActivity)?.closeSearchIfOpen = {
+            if (isSearching) {
+                isSearching = false
+                searchQuery = ""
+                viewModel.search("")
+                true
+            } else false
+        }
+        onDispose { }
+    }
+
+    // Sincronización: al iniciar sesión sube lo local y descarga; al volver a la app refresca si han pasado 5 min
+    LaunchedEffect(isLoggedIn) {
+        if (isLoggedIn) {
+            if (justLoggedIn) {
+                justLoggedIn = false
+                authViewModel.mergeLocalIntoAccount(context)
+            } else {
+                authViewModel.forceSync(context)
+            }
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isLoggedIn) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && isLoggedIn) authViewModel.refreshIfStale(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Errores del ViewModel (p. ej. no se pudo abrir un anime)
+    LaunchedEffect(viewModel.errorMessage) {
+        viewModel.errorMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.clearError()
+        }
+    }
+
+    val openLogin = { authViewModel.setShowLoginScreen(true) }
+    val openAnime: (String, AnimeSearched?) -> Unit = { slug, hint -> viewModel.openAnime(slug, hint) }
+    val openExplore: (String?) -> Unit = { genre ->
+        viewModel.setDirectoryFilter(genre)
+        isSearching = false
+        viewModel.navigateTo(Screen.Explorar)
+    }
+
+    if (apkUrl != null) {
+        AlertDialog(
+            onDismissRequest = { apkUrl = null },
+            containerColor = AfColors.Card,
+            title = { Text("Actualización disponible") },
+            text = {
+                Column {
+                    Text("Hay una versión nueva de AnimeFlick. ¿Quieres actualizar ahora?", color = AfColors.Muted)
+                    updateInfo?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Novedades", style = MaterialTheme.typography.labelLarge)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = AfColors.Muted)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    apkUrl?.let { downloadAndInstall(context, it) }
+                    apkUrl = null
+                }) { Text("Actualizar", color = AfColors.Foreground) }
+            },
+            dismissButton = { TextButton(onClick = { apkUrl = null }) { Text("Más tarde", color = AfColors.Muted) } }
+        )
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(AfColors.Background)
+    ) {
+        when {
+            showLoginScreen -> LoginScreen(
                 authViewModel = authViewModel,
                 onLoginSuccess = {
+                    justLoggedIn = true
                     authViewModel.setShowLoginScreen(false)
                     authViewModel.checkLoginStatus(sharedPreferences)
+                    Toast.makeText(context, "Sesión iniciada", Toast.LENGTH_SHORT).show()
                 },
-                onClose = {
-                    authViewModel.setShowLoginScreen(false)
-                }
+                onClose = { authViewModel.setShowLoginScreen(false) }
             )
-        }
-    } else {
-        MainAnimeScreenContent(
-            // Top bar
-            showTopBar = showTopBar,
-            titleText = screen.name,
-            isSearching = isSearching,
-            searchQuery = searchQuery,
-            onToggleSearch = {
-                isSearching = !isSearching
-                if (!isSearching) {
-                    searchQuery = ""
-                    viewModel.search("")
-                }
-            },
-            onSearchQueryChange = {
-                searchQuery = it
-                viewModel.search(it)
-            },
-            searchPlaceholder = "Buscar…",
 
-            // Drawer
-            drawerItems = listOf(
-                DrawerItemUi(
-                    icon = { Icon(Icons.Default.Star, contentDescription = "Mis Animes") },
-                    label = "Mis Animes"
-                )
-            ),
-            onDrawerItemClick = { index ->
-                when (index) {
-                    0 -> viewModel.navigateTo(Screen.MisAnime)
-                }
-            },
-            drawerHeader = {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(R.drawable.logo_a)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-            },
-            showLoginAction = !isLoggedIn,
-            onLoginClick = {
-                authViewModel.setShowLoginScreen(true)
-            },
-            onLogoutClick = {
-                authViewModel.logout(context)
-                authViewModel.checkLoginStatus(sharedPreferences)
-            },
+            viewModel.selectedAnime != null && viewModel.animeInfo != null -> AnimeDetailScreen(
+                context = context,
+                viewModel = viewModel,
+                authViewModel = authViewModel,
+                onBack = { viewModel.closeAnime() },
+                onOpenGenre = { genre ->
+                    viewModel.closeAnime()
+                    openExplore(genre)
+                },
+                onRequireLogin = openLogin
+            )
 
-            // Update dialog
-            showUpdateDialog = apkUrl != null,
-            updateInfo = info,
-            onConfirmUpdate = {
-                apkUrl?.let { url -> downloadAndInstall(context, url) }
-                apkUrl = null
-            },
-            onDismissUpdate = { apkUrl = null },
-
-            // Bottom bar
-            showBottomBar = showBottomBar,
-            bottomBar = {
-                AnimeBottomBar(
-                    currentScreen = screen,
-                    onScreenSelected = {
-                        viewModel.navigateTo(it)
-                        searchQuery = ""
-                        viewModel.search("")
-                    }
-                )
-            },
-            username = authViewModel.getUsername(),
-
-            // Content
-            content = {
-                if (selectedAnime != null) {
-                    AnimeDetailScreen(
-                        context = context,
-                        anime = selectedAnime,
-                        animeInfo = viewModel.animeInfo!!,
-                        onBack = {
-                            viewModel.animeInfo = null
-                            viewModel.selectedAnime = null
+            else -> Scaffold(
+                containerColor = AfColors.Background,
+                topBar = {
+                    WebHeader(
+                        title = if (screen == Screen.Recientes) null else screen.getLabel(),
+                        isSearching = isSearching,
+                        query = searchQuery,
+                        onQueryChange = {
+                            searchQuery = it
+                            viewModel.search(it)
                         },
-                        viewModel = viewModel,
-                        authViewModel = authViewModel
+                        onOpenSearch = { isSearching = true },
+                        onCloseSearch = {
+                            isSearching = false
+                            searchQuery = ""
+                            viewModel.search("")
+                        },
+                        isLoggedIn = isLoggedIn,
+                        username = username,
+                        onLogin = openLogin,
+                        onNavigate = { viewModel.navigateTo(it) },
+                        onLogout = {
+                            authViewModel.logout(context)
+                            authViewModel.checkLoginStatus(sharedPreferences)
+                            Toast.makeText(context, "Sesión cerrada", Toast.LENGTH_SHORT).show()
+                        }
                     )
-                } else {
-                    if (isSearching && searchQuery.isNotBlank()) {
-                        BuscarScreen(context, viewModel)
+                },
+                bottomBar = {
+                    AnimeBottomBar(
+                        currentScreen = screen,
+                        onScreenSelected = {
+                            isSearching = false
+                            searchQuery = ""
+                            viewModel.search("")
+                            viewModel.navigateTo(it)
+                        }
+                    )
+                }
+            ) { padding ->
+                Box(
+                    Modifier
+                        .padding(padding)
+                        .fillMaxSize()
+                ) {
+                    if (isSearching) {
+                        BuscarScreen(context, viewModel, searchQuery)
                     } else {
-                        when (screen) {
-                            Screen.Recientes -> RecientesScreen(viewModel) {
-                                viewModel.loadEpisodes(it)
+                        AnimatedContent(
+                            targetState = screen,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "screen"
+                        ) { s ->
+                            when (s) {
+                                Screen.Recientes -> RecientesScreen(
+                                    viewModel = viewModel,
+                                    authViewModel = authViewModel,
+                                    onOpenAnime = openAnime,
+                                    onOpenExplore = openExplore,
+                                    onOpenLogin = openLogin
+                                )
+                                Screen.Explorar -> DirectorioScreen(context, viewModel)
+                                Screen.Temporada -> TemporadaTab(context, viewModel) { openAnime(it.slug, it) }
+                                Screen.MisAnime -> MyAnimeScreen(
+                                    context, viewModel, authViewModel,
+                                    onOpenLogin = openLogin,
+                                    onExplore = { openExplore(null) }
+                                )
+                                Screen.Favoritos -> FavoritosScreen(
+                                    viewModel, authViewModel,
+                                    onOpenLogin = openLogin,
+                                    onExplore = { openExplore(null) }
+                                )
+                                Screen.Ajustes -> AjustesScreen(
+                                    authViewModel = authViewModel,
+                                    onOpenLogin = openLogin,
+                                    onLoggedOut = { authViewModel.checkLoginStatus(sharedPreferences) }
+                                )
                             }
-
-                            Screen.Favoritos -> FavoritosScreen(viewModel, authViewModel)
-                            Screen.Explorar -> DirectorioScreen(context, viewModel)
-                            Screen.Temporada -> TemporadaTab(context, viewModel) {
-                                viewModel.loadEpisodes(it)
-                            }
-
-                            Screen.Ajustes -> AjustesScreen()
-                            Screen.MisAnime -> MyAnimeScreen(context, viewModel, authViewModel)
                         }
                     }
                 }
+            }
+        }
 
-                // Sync en tiempo real: al volver al foreground, refresca si han pasado 5 min
-                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner, isLoggedIn) {
-                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && isLoggedIn) {
-                            authViewModel.refreshIfStale(context)
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
+        if (viewModel.isLoadingAnime) {
+            LoadingOverlay("Cargando anime...")
+        }
+    }
+}
 
-                // Primera sync tras login
-                LaunchedEffect(isLoggedIn) {
-                    if (isLoggedIn) {
-                        authViewModel.forceSync(context)
+/** Cabecera como la de la web: logo + nombre, buscador y avatar con menú. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WebHeader(
+    title: String?,
+    isSearching: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    isLoggedIn: Boolean,
+    username: String,
+    onLogin: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onLogout: () -> Unit
+) {
+    Column(Modifier.background(AfColors.Background)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSearching) {
+                val focus = remember { FocusRequester() }
+                val focusManager = LocalFocusManager.current
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                IconButton(onClick = onCloseSearch) { Icon(Icons.Default.ArrowBack, "Cerrar búsqueda", tint = AfColors.Foreground) }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text("Buscar anime…", color = AfColors.MutedDim) },
+                    singleLine = true,
+                    shape = Shape2xl,
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = AfColors.Muted) },
+                    trailingIcon = if (query.isNotEmpty()) ({
+                        IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "Borrar", tint = AfColors.Muted) }
+                    }) else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    colors = afTextFieldColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .focusRequester(focus)
+                )
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.logo_a),
+                    contentDescription = "AnimeFlick",
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(ShapeXl)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("AnimeFlick", style = MaterialTheme.typography.titleLarge, color = AfColors.Foreground)
+                    if (title != null) {
+                        Text(title, style = MaterialTheme.typography.labelMedium, color = AfColors.Muted)
                     }
                 }
-            },
-            context = context
+                IconButton(onClick = onOpenSearch) { Icon(Icons.Default.Search, "Buscar", tint = AfColors.Foreground) }
+                Spacer(Modifier.width(4.dp))
+                UserMenu(isLoggedIn, username, onLogin, onNavigate, onLogout)
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(AfColors.Border)
         )
     }
 }
 
-
-// ----------------------
-// Previews
-// ----------------------
-@Preview(showBackground = true, showSystemUi = true, name = "Main - Lista")
 @Composable
-private fun MainAnimeScreenPreview_List() {
-    MainAnimeScreenContent(
-        showTopBar = true,
-        titleText = "Recientes",
-        isSearching = false,
-        searchQuery = "",
-        onToggleSearch = {},
-        onSearchQueryChange = {},
-        searchPlaceholder = "Buscar…",
-        drawerItems = listOf(
-            DrawerItemUi(
-                icon = { Icon(Icons.Default.Star, contentDescription = null) },
-                label = "Mis Animes"
+private fun UserMenu(
+    isLoggedIn: Boolean,
+    username: String,
+    onLogin: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onLogout: () -> Unit
+) {
+    if (!isLoggedIn) {
+        AfOutlineButton("Entrar", onLogin, icon = Icons.Default.Login)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(Modifier.clickable { open = true }) {
+            AvatarInitials(username.ifBlank { "?" }, size = 36.dp)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = AfColors.Card,
+            shape = Shape2xl
+        ) {
+            Text(
+                username.ifBlank { "Mi cuenta" },
+                style = MaterialTheme.typography.titleSmall,
+                color = AfColors.Foreground,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-        ),
-        onDrawerItemClick = {},
-        drawerHeader = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF3366FF))
+            HorizontalDivider(color = AfColors.Border)
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Person, null, tint = AfColors.Muted) },
+                text = { Text("Mi perfil") },
+                onClick = { open = false; onNavigate(Screen.Ajustes) }
             )
-        },
-        showLoginAction = true,
-        onLoginClick = {},
-        onLogoutClick = {},
-        showUpdateDialog = false,
-        updateInfo = null,
-        onConfirmUpdate = {},
-        onDismissUpdate = {},
-        showBottomBar = false,
-        bottomBar = {
-            // Placeholder simple para preview
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) { Text("BottomBar") }
-        },
-        username = "zeusgd19",
-        content = {
-            // Placeholder de contenido
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) { Text("Contenido de la pantalla") }
-        },
-        context = LocalContext.current
-    )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Favorite, null, tint = AfColors.Muted) },
+                text = { Text("Favoritos") },
+                onClick = { open = false; onNavigate(Screen.Favoritos) }
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Bookmarks, null, tint = AfColors.Muted) },
+                text = { Text("Mi lista") },
+                onClick = { open = false; onNavigate(Screen.MisAnime) }
+            )
+            HorizontalDivider(color = AfColors.Border)
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Logout, null, tint = AfColors.Destructive) },
+                text = { Text("Cerrar sesión", color = AfColors.Destructive) },
+                onClick = { open = false; onLogout() }
+            )
+        }
+    }
 }

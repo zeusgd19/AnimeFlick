@@ -1,34 +1,39 @@
 package com.zeusgd.AnimeFlick
 
 import android.content.Context
-import android.os.Build.VERSION_CODES.TIRAMISU
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.zeusgd.AnimeFlick.ui.auth.AuthViewModel
-import com.zeusgd.AnimeFlick.ui.visuals.AnimeFlickTheme
-
-import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
 import com.zeusgd.AnimeFlick.ui.theme.MainAnimeScreen
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
+import com.zeusgd.AnimeFlick.ui.visuals.AnimeFlickTheme
 import com.zeusgd.AnimeFlick.util.LanguageManager
+import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
+import androidx.compose.ui.graphics.toArgb
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<AnimeViewModel>()
     private val authViewModel by viewModels<AuthViewModel>()
 
+    /** La pantalla principal registra aquí cómo cerrar la búsqueda si está abierta. */
+    var closeSearchIfOpen: (() -> Boolean)? = null
+
     override fun attachBaseContext(newBase: Context) {
-        val updated = LanguageManager.applyLocale(newBase)
-        super.attachBaseContext(updated)
+        super.attachBaseContext(LanguageManager.applyLocale(newBase))
     }
 
-    @RequiresApi(TIRAMISU)
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Barras del sistema del mismo negro que la web
+        window.statusBarColor = AfColors.Background.toArgb()
+        window.navigationBarColor = AfColors.Background.toArgb()
 
         setContent {
             AnimeFlickTheme {
@@ -38,22 +43,15 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this) {
             when {
-                viewModel.selectedAnime != null -> {
-                    viewModel.selectedAnime = null
-                    viewModel.animeInfo = null
-                }
-
-                viewModel.currentScreen != Screen.Recientes -> {
-                    viewModel.currentScreen = Screen.Recientes
-                }
-
-                else -> {
-                    finish()
-                }
+                authViewModel.showLoginScreen.value -> authViewModel.setShowLoginScreen(false)
+                viewModel.selectedEpisode != null -> viewModel.clearSelectedEpisode()
+                viewModel.selectedAnime != null -> viewModel.closeAnime()
+                closeSearchIfOpen?.invoke() == true -> Unit
+                viewModel.currentScreen != Screen.Recientes -> viewModel.navigateTo(Screen.Recientes)
+                else -> finish()
             }
         }
     }
-
 }
 
 enum class Screen {
@@ -66,13 +64,11 @@ enum class Screen {
 }
 
 @Composable
-fun Screen.getLabel(): String {
-    return when (this) {
-        Screen.Recientes -> stringResource(R.string.recents)
-        Screen.Favoritos -> stringResource(R.string.favorite)
-        Screen.Explorar -> stringResource(R.string.explorer)
-        Screen.Temporada -> stringResource(R.string.season)
-        Screen.Ajustes -> stringResource(R.string.settings)
-        Screen.MisAnime -> "Mis Animes"
-    }
+fun Screen.getLabel(): String = when (this) {
+    Screen.Recientes -> stringResource(R.string.nav_home)
+    Screen.Favoritos -> stringResource(R.string.favorite)
+    Screen.Explorar -> stringResource(R.string.nav_explore)
+    Screen.Temporada -> stringResource(R.string.nav_airing)
+    Screen.Ajustes -> stringResource(R.string.nav_profile)
+    Screen.MisAnime -> stringResource(R.string.nav_mylist)
 }

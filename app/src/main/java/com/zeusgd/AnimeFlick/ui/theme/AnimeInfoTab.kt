@@ -1,248 +1,255 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
-import android.content.Context
-import android.util.Log
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.zeusgd.AnimeFlick.model.Anime
-import com.zeusgd.AnimeFlick.model.AnimeSearched
-import com.zeusgd.AnimeFlick.ui.auth.AuthViewModel
+import com.zeusgd.AnimeFlick.model.RelatedAnime
+import com.zeusgd.AnimeFlick.model.prettyType
+import com.zeusgd.AnimeFlick.network.AniListApi
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
 import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
 
-// ----------------------
-// Modelos UI
-// ----------------------
-data class AnimeDetailInfo(
-    val title: String,
-    val coverUrl: String?,
-    val statusText: String?,
-    val ratingText: String?,
-    val genres: List<String>,
-    val synopsis: String
-)
+/*
+ * Secciones de la pestaña "Información" de la ficha (anime/[slug]/page.tsx de la web).
+ */
 
 enum class DetailStatus { NONE, WATCHING, COMPLETED, PAUSED }
 
-private val defaultStatusOptions = listOf(
-    DetailStatus.NONE to "Ninguno",
-    DetailStatus.WATCHING to "Viendo",
-    DetailStatus.COMPLETED to "Completado",
-    DetailStatus.PAUSED to "En pausa"
+fun AnimeViewModel.AnimeStatus.toDetail() = when (this) {
+    AnimeViewModel.AnimeStatus.None -> DetailStatus.NONE
+    AnimeViewModel.AnimeStatus.Watching -> DetailStatus.WATCHING
+    AnimeViewModel.AnimeStatus.Completed -> DetailStatus.COMPLETED
+    AnimeViewModel.AnimeStatus.Paused -> DetailStatus.PAUSED
+}
+
+fun DetailStatus.toVm() = when (this) {
+    DetailStatus.NONE -> AnimeViewModel.AnimeStatus.None
+    DetailStatus.WATCHING -> AnimeViewModel.AnimeStatus.Watching
+    DetailStatus.COMPLETED -> AnimeViewModel.AnimeStatus.Completed
+    DetailStatus.PAUSED -> AnimeViewModel.AnimeStatus.Paused
+}
+
+/** Valor que el backend espera al guardar (igual que AddToProgressMenu de la web). */
+fun DetailStatus.apiValue() = when (this) {
+    DetailStatus.NONE -> "none"
+    DetailStatus.WATCHING -> "watching"
+    DetailStatus.COMPLETED -> "completed"
+    DetailStatus.PAUSED -> "paused"
+}
+
+fun DetailStatus.label() = when (this) {
+    DetailStatus.NONE -> "Añadir a lista"
+    DetailStatus.WATCHING -> "Siguiendo"
+    DetailStatus.COMPLETED -> "Completado"
+    DetailStatus.PAUSED -> "En pausa"
+}
+
+private data class StatusOption(val status: DetailStatus, val label: String, val desc: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private val STATUS_OPTIONS = listOf(
+    StatusOption(DetailStatus.WATCHING, "Siguiendo", "Lo estás viendo ahora", Icons.Default.PlayArrow),
+    StatusOption(DetailStatus.PAUSED, "En pausa", "Lo retomas más tarde", Icons.Default.Pause),
+    StatusOption(DetailStatus.COMPLETED, "Completado", "Ya lo terminaste", Icons.Default.Check),
+    StatusOption(DetailStatus.NONE, "Quitar", "Eliminar de tu lista", Icons.Default.Close),
 )
 
-// ----------------------
-// Pure UI
-// ----------------------
-@OptIn(ExperimentalLayoutApi::class)
+/** Botón principal "+ Lista" con su menú, como el de la web. */
 @Composable
-fun AnimeInfoTabContent(
-    info: AnimeDetailInfo,
-    selectedStatus: DetailStatus,
-    onSelectStatus: (DetailStatus) -> Unit,
-    modifier: Modifier = Modifier,
-    statusOptions: List<Pair<DetailStatus, String>> = defaultStatusOptions
+fun ProgressMenuButton(
+    current: DetailStatus,
+    onSelect: (DetailStatus) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = statusOptions.firstOrNull { it.first == selectedStatus }?.second ?: ""
-
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        AsyncImage(
-            model = info.coverUrl,
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.5f / 1f)
-                .clip(RoundedCornerShape(12.dp))
+    Box(modifier) {
+        AfPrimaryButton(
+            text = current.label(),
+            icon = if (current == DetailStatus.NONE) Icons.Default.BookmarkAdd else Icons.Default.Check,
+            onClick = { expanded = true }
         )
-
-        Spacer(Modifier.height(16.dp))
-        Text(info.title, style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        info.statusText?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-        info.ratingText?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-
-        Spacer(Modifier.height(12.dp))
-        Text("Géneros:", style = MaterialTheme.typography.labelLarge)
-        if (info.genres.isEmpty()) {
-            Text("Sin géneros disponibles", style = MaterialTheme.typography.labelSmall)
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                info.genres.forEach {
-                    Text(
-                        text = it,
-                        modifier = Modifier
-                            .background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                RoundedCornerShape(8.dp)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text("Sinopsis", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(info.synopsis, style = MaterialTheme.typography.bodyMedium)
-
-        Box(modifier = Modifier.padding(16.dp)) {
-            OutlinedTextField(
-                value = selectedLabel,
-                onValueChange = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = true },
-                enabled = false,
-                trailingIcon = {
-                    IconButton(onClick = { expanded = true }) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Desplegar opciones"
-                        )
-                    }
-                },
-                label = { Text("Opción") }
-            )
-
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                statusOptions.forEach { (opt, label) ->
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = AfColors.Card,
+            shape = Shape2xl
+        ) {
+            STATUS_OPTIONS
+                .filter { it.status != DetailStatus.NONE || current != DetailStatus.NONE }
+                .forEach { opt ->
+                    val selected = opt.status == current
                     DropdownMenuItem(
-                        text = { Text(label) },
+                        leadingIcon = { Icon(opt.icon, null, tint = if (opt.status == DetailStatus.NONE) AfColors.Destructive else AfColors.Muted) },
+                        text = {
+                            Column {
+                                Text(opt.label, style = MaterialTheme.typography.labelLarge, color = AfColors.Foreground)
+                                Text(opt.desc, style = MaterialTheme.typography.bodySmall, color = AfColors.Muted)
+                            }
+                        },
+                        trailingIcon = if (selected) ({ Icon(Icons.Default.Check, null, tint = AfColors.Foreground) }) else null,
                         onClick = {
                             expanded = false
-                            onSelectStatus(opt)
+                            if (!selected) onSelect(opt.status)
+                        }
+                    )
+                }
+        }
+    }
+}
+
+@Composable
+fun SynopsisCard(synopsis: String, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    AfCard(modifier.fillMaxWidth()) {
+        Text("Sinopsis", style = MaterialTheme.typography.titleMedium)
+        Text("Información del anime", style = MaterialTheme.typography.bodySmall, color = AfColors.Muted)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            synopsis.ifBlank { "Sin sinopsis disponible." },
+            style = MaterialTheme.typography.bodyMedium,
+            color = AfColors.Foreground.copy(alpha = 0.9f),
+            maxLines = if (expanded) Int.MAX_VALUE else 6,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (synopsis.length > 320) {
+            Text(
+                if (expanded) "Ver menos" else "Leer más",
+                style = MaterialTheme.typography.labelLarge,
+                color = AfColors.Muted,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clip(ShapeXl)
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GenresCard(genres: List<String>, onGenreClick: (String) -> Unit, modifier: Modifier = Modifier) {
+    if (genres.isEmpty()) return
+    AfCard(modifier.fillMaxWidth()) {
+        Text("Géneros", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            genres.forEach { g ->
+                val key = genreKeyForLabel(g)
+                Text(
+                    g,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AfColors.Foreground,
+                    modifier = Modifier
+                        .clip(Shape2xl)
+                        .background(AfColors.Accent)
+                        .border(1.dp, AfColors.Border, Shape2xl)
+                        .then(if (key != null) Modifier.clickable { onGenreClick(key) } else Modifier)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DetailStatsGrid(anime: Anime, episodes: Int, aniList: AniListApi.Info?, modifier: Modifier = Modifier) {
+    val stats = buildList {
+        add("Tipo" to prettyType(anime.type))
+        add("Estado" to (anime.status ?: "—"))
+        add("Valoración" to (anime.rating?.let { "⭐ $it" } ?: "—"))
+        add("Episodios" to if (episodes > 0) "$episodes" else "—")
+        aniList?.year?.let { add("Año" to "$it") }
+        aniList?.averageScore?.let { add("Nota AniList" to "$it%") }
+        anime.next_airing_episode?.let { add("Próximo episodio" to it) }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        stats.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (k, v) -> StatTile(k, v, Modifier.weight(1f)) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+fun RelatedSection(related: List<RelatedAnime>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val items = related.filter { !it.slug.isNullOrBlank() && !it.title.isNullOrBlank() }
+    if (items.isEmpty()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader("Relacionados", "Precuelas, secuelas y más")
+        items.forEach { r ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(Shape2xl)
+                    .background(AfColors.Card)
+                    .border(1.dp, AfColors.Border, Shape2xl)
+                    .clickable { onOpen(r.slug!!) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.title!!, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!r.relation.isNullOrBlank()) {
+                        Text(r.relation, style = MaterialTheme.typography.bodySmall, color = AfColors.Muted)
+                    }
+                }
+                Text("→", color = AfColors.Muted)
+            }
+        }
+    }
+}
+
+/** "Dónde ver X legalmente" (plataformas oficiales según AniList). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LegalStreamingCard(title: String, aniList: AniListApi.Info?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val links = aniList?.streaming.orEmpty()
+    AfCard(modifier.fillMaxWidth()) {
+        Text("Dónde ver $title legalmente", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        if (links.isEmpty()) {
+            Text(
+                "No conocemos plataformas oficiales para este anime.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AfColors.Muted
+            )
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                links.forEach { l ->
+                    AfOutlineButton(
+                        text = l.site + (l.language?.let { " · $it" } ?: ""),
+                        icon = Icons.Default.OpenInNew,
+                        iconTint = AfColors.Muted,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l.url)))
+                            }
                         }
                     )
                 }
             }
         }
     }
-}
-
-// ----------------------
-// Wrapper
-// ----------------------
-@Composable
-fun AnimeInfoTab(
-    context: Context,
-    anime: Anime,
-    viewModel: AnimeViewModel,
-    authViewModel: AuthViewModel,
-    animeSearched: AnimeSearched
-) {
-    val status by viewModel.statusFlow(context, animeSearched.slug)
-        .collectAsState(initial = AnimeViewModel.AnimeStatus.None)
-
-    // Mapear estado del VM -> estado de UI
-    val uiStatus = when (status) {
-        AnimeViewModel.AnimeStatus.None -> DetailStatus.NONE
-        AnimeViewModel.AnimeStatus.Watching -> DetailStatus.WATCHING
-        AnimeViewModel.AnimeStatus.Completed -> DetailStatus.COMPLETED
-        AnimeViewModel.AnimeStatus.Paused -> DetailStatus.PAUSED
-    }
-
-    // Sinopsis (con posible traducción)
-    var synopsis by remember { mutableStateOf(anime.synopsis) }
-    val locale = context.resources.configuration.locales[0]
-
-    val isLoggedIn by authViewModel.isLoggedIn.collectAsState()
-    LaunchedEffect(anime.title, locale.language) {
-        synopsis = if (locale.language != "es") {
-            viewModel.translateSinopsis(anime.synopsis, locale.language)
-        } else {
-            anime.synopsis
-        }
-    }
-
-    AnimeInfoTabContent(
-        info = AnimeDetailInfo(
-            title = anime.title,
-            coverUrl = anime.cover,
-            statusText = "Estado: ${anime.status}",
-            ratingText = "Rating: ${anime.rating}",
-            genres = anime.genres.orEmpty(),
-            synopsis = synopsis
-        ),
-        selectedStatus = uiStatus,
-        onSelectStatus = { sel ->
-            val mapped = when (sel) {
-                DetailStatus.NONE -> AnimeViewModel.AnimeStatus.None
-                DetailStatus.WATCHING -> AnimeViewModel.AnimeStatus.Watching
-                DetailStatus.COMPLETED -> AnimeViewModel.AnimeStatus.Completed
-                DetailStatus.PAUSED -> AnimeViewModel.AnimeStatus.Paused
-            }
-            viewModel.setStatus(context, animeSearched, mapped)
-            Log.e("Estado", mapped.name)
-            if(isLoggedIn) {
-                authViewModel.setProgress(animeSearched, mapped.name, context)
-            }
-        }
-    )
-}
-
-// ----------------------
-// Previews
-// ----------------------
-@Preview(showBackground = true, showSystemUi = true, name = "InfoTab - Light")
-@Composable
-fun AnimeInfoTabPreview_Light() {
-    var selected by remember { mutableStateOf(DetailStatus.NONE) }
-    AnimeInfoTabContent(
-        info = AnimeDetailInfo(
-            title = "Nombre Anime",
-            coverUrl = "https://placehold.co/600x400",
-            statusText = "Estado: En emisión",
-            ratingText = "Rating: 4.7",
-            genres = listOf("Acción", "Aventura", "Fantasía"),
-            synopsis = "Lorem ipsum"
-        ),
-        selectedStatus = selected,
-        onSelectStatus = { selected = it }
-    )
 }

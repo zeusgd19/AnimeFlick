@@ -1,134 +1,179 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
 import android.content.Context
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import com.zeusgd.AnimeFlick.model.AnimeSearched
+import com.zeusgd.AnimeFlick.model.prettyType
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
 import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
-import kotlinx.coroutines.launch
 
-// ----------------------
-// UI model
-// ----------------------
-data class DirectoryItemUi(
-    val title: String,
-    val type: String,
-    val coverUrl: String?
+private val TYPE_TABS = listOf(
+    "tv" to "Series",
+    "movie" to "Películas",
+    "ova" to "OVAs",
+    "special" to "Especiales"
 )
 
-// ----------------------
-// Pure UI
-// ----------------------
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun DirectorioScreenContent(
-    tabs: List<String>,
-    selectedTabIndex: Int,
-    onSelectTab: (Int) -> Unit,
-    getItemsForPage: (Int) -> List<DirectoryItemUi>,
-    onClickItem: (pageIndex: Int, itemIndex: Int) -> Unit,
-    onNearEnd: (pageIndex: Int) -> Unit,
-    modifier: Modifier = Modifier,
-    nearEndThreshold: Int = 8
-) {
-    val pagerState = rememberPagerState(
-        initialPage = selectedTabIndex,
-        pageCount = { tabs.size }
-    )
-    val scope = rememberCoroutineScope()
+private val ORDERS = listOf(
+    "default" to "Recientes",
+    "rating" to "Mejor valorados",
+    "title" to "A–Z"
+)
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != selectedTabIndex) {
-            onSelectTab(pagerState.currentPage)
+/**
+ * Explorar: el catálogo completo con los mismos filtros que la web
+ * (tipo como /series, /peliculas…, género como /genero/[x] y orden).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DirectorioScreen(
+    context: Context,
+    viewModel: AnimeViewModel,
+    onOpenAnime: (AnimeSearched) -> Unit = { viewModel.loadEpisodes(it) }
+) {
+    var type by rememberSaveable { mutableStateOf(TYPE_TABS.first().first) }
+    var showGenres by remember { mutableStateOf(false) }
+    val genre = viewModel.directoryGenre
+    val order = viewModel.directoryOrder
+    val items = viewModel.getAnimeList(type)
+    val loading = viewModel.isDirectoryLoading(type)
+    val hasMore = viewModel.directoryHasMore(type)
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(type, genre, order) {
+        if (viewModel.getAnimeList(type).isEmpty()) viewModel.loadMoreAnimes(type)
+        gridState.scrollToItem(0)
+    }
+
+    // Scroll infinito
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 8
+        }
+    }
+    LaunchedEffect(nearEnd, type, items.size) {
+        if (nearEnd && hasMore && !loading) viewModel.loadMoreAnimes(type)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Tipo
+        FilterPillRow(
+            options = TYPE_TABS,
+            selected = type,
+            onSelect = { type = it },
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        // Género y orden
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AfOutlineButton(
+                text = genreLabel(genre) ?: "Todos los géneros",
+                icon = Icons.Default.Tune,
+                iconTint = AfColors.Muted,
+                onClick = { showGenres = true }
+            )
+            if (genre != null) {
+                IconButton(onClick = { viewModel.setDirectoryFilter(null) }) {
+                    Icon(Icons.Default.Close, "Quitar género", tint = AfColors.Muted)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            OrderMenu(order) { viewModel.setDirectoryFilter(genre, it) }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Adaptive(minSize = 150.dp),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            itemsIndexed(items, key = { _, a -> a.slug }) { _, a ->
+                AnimePosterCard(
+                    title = a.title,
+                    coverUrl = a.cover,
+                    chips = listOf(prettyType(a.type), "⭐ ${a.rating}"),
+                    footer = a.synopsis?.takeIf { it.isNotBlank() },
+                    footerLines = 2,
+                    onClick = { onOpenAnime(a) }
+                )
+            }
+            if (items.isEmpty() && loading) {
+                items(8) { PosterPlaceholder() }
+            }
+            if (items.isEmpty() && !loading && !hasMore) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState("Sin resultados", "No hay animes para este filtro ahora mismo.")
+                }
+            }
+            if (items.isEmpty() && !loading && hasMore) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ErrorState(
+                        title = "No se han podido cargar los animes",
+                        description = "Puede ser un fallo temporal de la API.",
+                        onRetry = { viewModel.loadMoreAnimes(type) }
+                    )
+                }
+            }
+            if (items.isNotEmpty() && loading) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp), contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = AfColors.Foreground, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selectedTabIndex) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTabIndex == index,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                    text = { Text(title) }
-                )
-            }
-        }
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f)
-        ) { pageIndex ->
-            val items = getItemsForPage(pageIndex)
-
-            // -------- GRID en vez de lista --------
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 140.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
+    if (showGenres) {
+        ModalBottomSheet(
+            onDismissRequest = { showGenres = false },
+            containerColor = AfColors.Background,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = AfColors.Border) }
+        ) {
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
             ) {
-                itemsIndexed(items, key = { _, it -> it.title }) { index, item ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onClickItem(pageIndex, index) },
-                        shape = RoundedCornerShape(12.dp),
-                        elevation = CardDefaults.cardElevation(6.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            // Poster
-                            AsyncImage(
-                                model = item.coverUrl,
-                                contentDescription = item.title,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(2f / 3f) // 3:2 (vertical)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            // Título
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            // Tipo
-                            Text(
-                                text = item.type,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    // near-end para scroll infinito en grid
-                    if (index >= items.size - nearEndThreshold) {
-                        onNearEnd(pageIndex)
+                Text("Géneros", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(14.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterPill("Todos", genre == null, onClick = {
+                        viewModel.setDirectoryFilter(null); showGenres = false
+                    })
+                    GENRES.forEach { (key, label) ->
+                        FilterPill(label, genre == key, onClick = {
+                            viewModel.setDirectoryFilter(key); showGenres = false
+                        })
                     }
                 }
             }
@@ -136,71 +181,24 @@ fun DirectorioScreenContent(
     }
 }
 
-
-// ----------------------
-// Wrapper
-// ----------------------
 @Composable
-fun DirectorioScreen(
-    context: Context,
-    viewModel: AnimeViewModel
-) {
-    val tabs = remember { listOf("Anime", "OVA", "Especial", "Película") }
-    val types = remember { listOf("tv", "ova", "special", "movie") }
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    // Carga inicial al entrar en cada pestaña
-    LaunchedEffect(selectedTab) {
-        val type = types[selectedTab]
-        if (viewModel.getAnimeList(type).isEmpty()) {
-            viewModel.loadMoreAnimes(type)
+private fun OrderMenu(current: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(
+                ORDERS.firstOrNull { it.first == current }?.second ?: "Orden",
+                color = AfColors.Muted,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = AfColors.Card) {
+            ORDERS.forEach { (key, label) ->
+                DropdownMenuItem(
+                    text = { Text(label, color = if (key == current) AfColors.Foreground else AfColors.Muted) },
+                    onClick = { open = false; onSelect(key) }
+                )
+            }
         }
     }
-
-    DirectorioScreenContent(
-        tabs = tabs,
-        selectedTabIndex = selectedTab,
-        onSelectTab = { selectedTab = it },
-        getItemsForPage = { page ->
-            val type = types[page]
-            viewModel.getAnimeList(type).map { a ->
-                DirectoryItemUi(title = a.title, type = a.type, coverUrl = a.cover)
-            }
-        },
-        onClickItem = { page, index ->
-            val type = types[page]
-            viewModel.getAnimeList(type).getOrNull(index)?.let { anime ->
-                viewModel.loadEpisodes(anime)
-            }
-        },
-        onNearEnd = { page ->
-            val type = types[page]
-            viewModel.loadMoreAnimes(type)
-        }
-    )
-}
-
-// ----------------------
-// Previews
-// ----------------------
-private val previewTabs = listOf("Anime", "OVA", "Especial", "Película")
-private val previewPages = listOf(
-    List(8) { i -> DirectoryItemUi("Anime #$i", "tv", "https://placehold.co/300x450") },
-    List(6) { i -> DirectoryItemUi("OVA #$i", "ova", "https://placehold.co/300x450") },
-    List(4) { i -> DirectoryItemUi("Especial #$i", "special", "https://placehold.co/300x450") },
-    List(5) { i -> DirectoryItemUi("Película #$i", "movie", "https://placehold.co/300x450") }
-)
-
-@Preview(showBackground = true, showSystemUi = true, name = "Directorio - Anime")
-@Composable
-fun DirectorioScreenPreview_Anime() {
-    var tab by remember { mutableIntStateOf(0) }
-    DirectorioScreenContent(
-        tabs = previewTabs,
-        selectedTabIndex = tab,
-        onSelectTab = { tab = it },
-        getItemsForPage = { previewPages[it] },
-        onClickItem = { _, _ -> },
-        onNearEnd = { _ -> } // no-op en preview
-    )
 }

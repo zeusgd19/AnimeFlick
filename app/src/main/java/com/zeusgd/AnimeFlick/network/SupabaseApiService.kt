@@ -64,6 +64,77 @@ interface SupabaseApiService {
     @POST("auth/refresh")
     suspend fun refreshToken(@Body body: RefreshBody): Response<Refresh>
 
+    // ---- Lo mismo que usa la web (proxy /api/... -> backend) ----
+
+    /** Marca/desmarca varios episodios de golpe: { episodes: [slugs] } */
+    @POST("anime/watched/batch")
+    suspend fun addWatchedBatch(@Body body: EpisodesBatchBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    @HTTP(method = "DELETE", path = "anime/watched/batch", hasBody = true)
+    suspend fun deleteWatchedBatch(@Body body: EpisodesBatchBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    /** Comentarios de un episodio. Público; con token marca los propios. */
+    @GET("comments/{episode_slug}")
+    suspend fun getComments(
+        @Path("episode_slug") episodeSlug: String,
+        @Header("Authorization") bearer: String?
+    ): Response<CommentsResponse>
+
+    @POST("comments")
+    suspend fun addComment(@Body body: CommentBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    @DELETE("comments/{id}")
+    suspend fun deleteComment(@Path("id") id: Long, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    /** Estadísticas del perfil (episodios vistos, completados, favoritos, última actividad). */
+    @GET("auth/stats")
+    suspend fun getStats(@Header("Authorization") bearer: String): Response<StatsResponse>
+
+    @PUT("auth/username")
+    suspend fun updateUsername(@Body body: UsernameBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    @PUT("auth/email")
+    suspend fun updateEmail(@Body body: EmailBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    @PUT("auth/password")
+    suspend fun updatePassword(@Body body: PasswordBody, @Header("Authorization") bearer: String): Response<GenericMessage>
+
+    @DELETE("auth/account")
+    suspend fun deleteAccount(@Header("Authorization") bearer: String): Response<GenericMessage>
+
+    // -------- DTOs nuevos --------
+    data class GenericMessage(val message: String? = null, val error: String? = null)
+
+    data class EpisodesBatchBody(val episodes: List<String>)
+
+    data class Comment(
+        val id: Long,
+        val user_id: String?,
+        val display_name: String?,
+        val episode_slug: String?,
+        val content: String?,
+        val created_at: String?
+    )
+
+    data class CommentsResponse(val comments: List<Comment>?, val message: String? = null)
+
+    data class CommentBody(val episode_slug: String, val content: String)
+
+    data class StatsResponse(
+        val total_episodes_watched: Int? = 0,
+        val total_completed: Int? = 0,
+        val total_favorites: Int? = 0,
+        val last_episode_watched: LastEpisode? = null,
+        val last_anime_added: LastAnime? = null
+    )
+
+    data class LastEpisode(val episode_slug: String?, val created_at: String?)
+    data class LastAnime(val anime_id: String?, val list: String?, val created_at: String?)
+
+    data class UsernameBody(val username: String)
+    data class EmailBody(val email: String)
+    data class PasswordBody(val password: String)
+
 
 
     // -------- DTOs --------

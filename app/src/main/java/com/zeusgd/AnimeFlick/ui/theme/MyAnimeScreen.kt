@@ -1,327 +1,143 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
 import UiState
-import android.annotation.SuppressLint
 import android.content.Context
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import com.zeusgd.AnimeFlick.*
+import com.zeusgd.AnimeFlick.CompletedAnime
+import com.zeusgd.AnimeFlick.FollowedAnime
+import com.zeusgd.AnimeFlick.PausedAnime
 import com.zeusgd.AnimeFlick.model.AnimeSearched
-import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import com.zeusgd.AnimeFlick.R
+import com.zeusgd.AnimeFlick.model.prettyType
 import com.zeusgd.AnimeFlick.ui.auth.AuthViewModel
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
+import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
 
-// ------------------------------------
-//  UI Model
-// ------------------------------------
-data class AnimeCardUi(
-    val title: String,
-    val ratingText: String?,
-    val coverUrl: String?
-)
-
-private fun AnimeSearched.toUi() =
-    AnimeCardUi(title = title, ratingText = "${rating}/5", coverUrl = cover)
-
-enum class Source { Todos, Siguiendo, Completado, EnPausa }
-
-// ------------------------------------
-//  UI Pura
-// ------------------------------------
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MyAnimeScreenContent(
-    tabs: List<String>,
-    selectedTabIndex: Int,
-    onSelectTab: (Int) -> Unit,
-    stateForPage: (Int) -> UiState<List<AnimeCardUi>>,
-    onClickItem: (pageIndex: Int, itemIndex: Int) -> Unit,
-    emptyMessage: String,
-    modifier: Modifier = Modifier
-) {
-    val pagerState = rememberPagerState(
-        initialPage = selectedTabIndex,
-        pageCount = { tabs.size }
-    )
-    val scope = rememberCoroutineScope()
-
-    // Mantener Tab <-> Pager sincronizados
-    LaunchedEffect(selectedTabIndex) {
-        if (pagerState.currentPage != selectedTabIndex) {
-            scope.launch { pagerState.animateScrollToPage(selectedTabIndex) }
-        }
-    }
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != selectedTabIndex) {
-            onSelectTab(pagerState.currentPage)
-        }
-    }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        ScrollableTabRow(
-            selectedTabIndex = selectedTabIndex,
-            edgePadding = 8.dp
-        ) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTabIndex == index,
-                    onClick = { onSelectTab(index) },
-                    text = { Text(title) }
-                )
-            }
-        }
-
-        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
-            when (val state = stateForPage(page)) {
-                UiState.Loading -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                is UiState.Success -> {
-                    val list = state.data
-                    if (list.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(emptyMessage, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            itemsIndexed(list) { index, item ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onClickItem(page, index) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        AsyncImage(
-                                            model = item.coverUrl,
-                                            contentDescription = item.title,
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(3f/4f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                        item.ratingText?.let {
-                                            Text(
-                                                text = it,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.Gray
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    // Si tienes estado Error, puedes representarlo aquí
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(emptyMessage, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        }
-    }
+/** Pestañas de "Mi lista" (igual que /me/all, /me/following, /me/paused… en la web). */
+enum class MyListTab(val label: String, val empty: String) {
+    All("Todos", "Aún no tienes animes en tus listas."),
+    Watching("Siguiendo", "No estás siguiendo ningún anime."),
+    Paused("En pausa", "No tienes animes en pausa."),
+    Completed("Completado", "Aún no has completado ningún anime."),
+    Favorites("Favoritos", "No tienes favoritos todavía.")
 }
 
-// ------------------------------------
-//  Wrapper
-// ------------------------------------
-@SuppressLint("FlowOperatorInvokedInComposition")
-@Suppress("FunctionName")
+private data class ListedAnime(val anime: AnimeSearched, val badge: String?)
+
 @Composable
 fun MyAnimeScreen(
     context: Context,
     viewModel: AnimeViewModel,
-    authViewModel: AuthViewModel
+    authViewModel: AuthViewModel,
+    initialTab: MyListTab = MyListTab.All,
+    onOpenLogin: () -> Unit = {},
+    onExplore: () -> Unit = {}
 ) {
-    val tabs = remember { listOf("Todos", "Siguiendo", "Completado", "En Pausa") }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val isLoggedIn by authViewModel.isLoggedIn.collectAsState()
 
-    // ---- Flows de dominio -> List<AnimeSearched>
-    val followedFlow: Flow<UiState<List<AnimeSearched>>> =
-        viewModel.followedUiState(context).mapToSearched { it.toListFollowed() }
+    val followed by viewModel.followedUiState(context).collectAsState(initial = UiState.Loading)
+    val completed by viewModel.completedUiState(context).collectAsState(initial = UiState.Loading)
+    val paused by viewModel.pausedUiState(context).collectAsState(initial = UiState.Loading)
+    val favorites by viewModel.favoritesUiState(context).collectAsState(initial = UiState.Loading)
 
-    val completedFlow: Flow<UiState<List<AnimeSearched>>> =
-        viewModel.completedUiState(context).mapToSearched { it.toListCompleted() }
+    val loading = listOf(followed, completed, paused, favorites).any { it is UiState.Loading }
 
-    val pausedFlow: Flow<UiState<List<AnimeSearched>>> =
-        viewModel.pausedUiState(context).mapToSearched { it.toListPaused() }
+    val watchingList = (followed as? UiState.Success)?.data?.animesList.orEmpty().map { it.toAnimeSearchedFollowed() }
+    val completedList = (completed as? UiState.Success)?.data?.animesList.orEmpty().map { it.toAnimeSearchedCompleted() }
+    val pausedList = (paused as? UiState.Success)?.data?.animesList.orEmpty().map { it.toAnimeSearchedPaused() }
+    val favoritesList = (favorites as? UiState.Success)?.data?.animesList.orEmpty().map { it.toAnimeSearched() }
 
-    val allFlow: Flow<UiState<List<AnimeSearched>>> =
-        combine(followedFlow, completedFlow, pausedFlow) { f, c, p ->
-            // Si cualquiera está cargando -> Loading
-            if (f is UiState.Loading || c is UiState.Loading || p is UiState.Loading) {
-                UiState.Loading
-            } else {
-                val lf = (f as? UiState.Success<List<AnimeSearched>>)?.data.orEmpty()
-                val lc = (c as? UiState.Success<List<AnimeSearched>>)?.data.orEmpty()
-                val lp = (p as? UiState.Success<List<AnimeSearched>>)?.data.orEmpty()
-                val merged = (lf + lc + lp).distinctBy { it.slug }
-                UiState.Success(merged)
-            }
-        }
-
-    // Estado de pestaña seleccionada
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    // Colecciones por pestaña (dominio)
-    val stateTodos by allFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val stateFollowed by followedFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val stateCompleted by completedFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val statePaused by pausedFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-
-    // Mapear a UI para la Content
-    fun UiState<List<AnimeSearched>>.toUi(): UiState<List<AnimeCardUi>> =
-        when (this) {
-            UiState.Loading -> UiState.Loading
-            is UiState.Success -> UiState.Success(this.data.map { it.toUi() })
-            else -> this as UiState<List<AnimeCardUi>> // por si tienes más estados (Error)
-        }
-
-    val stateForPage: (Int) -> UiState<List<AnimeCardUi>> = { page ->
-        when (page) {
-            0 -> stateTodos.toUi()
-            1 -> stateFollowed.toUi()
-            2 -> stateCompleted.toUi()
-            else -> statePaused.toUi()
-        }
+    val items: List<ListedAnime> = when (tab) {
+        MyListTab.All -> (
+            watchingList.map { ListedAnime(it, "Siguiendo") } +
+                pausedList.map { ListedAnime(it, "En pausa") } +
+                completedList.map { ListedAnime(it, "Completado") }
+            ).distinctBy { it.anime.slug }
+        MyListTab.Watching -> watchingList.map { ListedAnime(it, null) }
+        MyListTab.Paused -> pausedList.map { ListedAnime(it, null) }
+        MyListTab.Completed -> completedList.map { ListedAnime(it, null) }
+        MyListTab.Favorites -> favoritesList.map { ListedAnime(it, "Favorito") }
     }
 
-    val emptyMsg = stringResource(R.string.no_favorite)
-
-    MyAnimeScreenContent(
-        tabs = tabs,
-        selectedTabIndex = selectedTab,
-        onSelectTab = { selectedTab = it },
-        stateForPage = stateForPage,
-        onClickItem = { page, index ->
-            val domainList = when (page) {
-                0 -> (stateTodos as? UiState.Success)?.data
-                1 -> (stateFollowed as? UiState.Success)?.data
-                2 -> (stateCompleted as? UiState.Success)?.data
-                else -> (statePaused as? UiState.Success)?.data
-            }.orEmpty()
-
-            domainList.getOrNull(index)?.let { anime ->
-                viewModel.loadEpisodes(anime)
-            }
-        },
-        emptyMessage = emptyMsg
+    val counts = mapOf(
+        MyListTab.All to (watchingList + pausedList + completedList).distinctBy { it.slug }.size,
+        MyListTab.Watching to watchingList.size,
+        MyListTab.Paused to pausedList.size,
+        MyListTab.Completed to completedList.size,
+        MyListTab.Favorites to favoritesList.size
     )
-}
 
-// ------------------------------------
-//  HELPERS de mapeo/transformación
-// ------------------------------------
-private fun <T> Flow<UiState<T>>.mapToSearched(
-    transform: (T) -> List<AnimeSearched>
-): Flow<UiState<List<AnimeSearched>>> =
-    map { s ->
-        when (s) {
-            UiState.Loading -> UiState.Loading
-            is UiState.Success -> UiState.Success(transform(s.data))
-            else -> s as UiState<List<AnimeSearched>>
-        }
-    }
+    Column(Modifier.fillMaxSize()) {
+        FilterPillRow(
+            options = MyListTab.entries.map { it to "${it.label} · ${counts[it] ?: 0}" },
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+        )
 
-private fun FollowedAnimes.toListFollowed(): List<AnimeSearched> =
-    animesList.map { it.toAnimeSearchedFollowed() }
-
-private fun CompletedAnimes.toListCompleted(): List<AnimeSearched> =
-    animesList.map { it.toAnimeSearchedCompleted() }
-
-private fun PausedAnimes.toListPaused(): List<AnimeSearched> =
-    animesList.map { it.toAnimeSearchedPaused() }
-
-// Mantengo tus extensiones originales:
-fun FollowedAnime.toAnimeSearchedFollowed() = AnimeSearched(title, cover, slug, rating, type)
-fun CompletedAnime.toAnimeSearchedCompleted() = AnimeSearched(title, cover, slug, rating, type)
-fun PausedAnime.toAnimeSearchedPaused() = AnimeSearched(title, cover, slug, rating, type)
-
-@Preview(showBackground = true, showSystemUi = true, name = "MyAnime - Lista/Loading/Vacío")
-@Composable
-fun MyAnimeScreenPreview_Mixed() {
-    MaterialTheme {
-        Surface {
-            var selectedTab by remember { mutableIntStateOf(0) }
-
-            val tabs = listOf("Todos", "Siguiendo", "Completado", "En Pausa")
-
-            // Datos de ejemplo
-            val listTodos = listOf(
-                AnimeCardUi("Solo Leveling", "4.8/5", "https://placehold.co/300x450"),
-                AnimeCardUi("Slime Datta Ken", "4.7/5", "https://placehold.co/300x450"),
-                AnimeCardUi("Jujutsu Kaisen", "4.6/5", "https://placehold.co/300x450"),
-            )
-            val listFollowed = listOf(
-                AnimeCardUi("Frieren", "4.9/5", "https://placehold.co/300x450"),
-                AnimeCardUi("Kimetsu no Yaiba", "4.6/5", "https://placehold.co/300x450")
-            )
-
-            // Estado por pestaña: 0 lista, 1 lista, 2 loading, 3 vacío
-            val stateForPage: (Int) -> UiState<List<AnimeCardUi>> = { page ->
-                when (page) {
-                    0 -> UiState.Success(listTodos)
-                    1 -> UiState.Success(listFollowed)
-                    2 -> UiState.Loading
-                    else -> UiState.Success(emptyList())
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 150.dp),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (!isLoggedIn) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    AfCard(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CloudSync, null, tint = AfColors.Muted)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Sincroniza con la web", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Inicia sesión para tener tus listas en el móvil y en www.animeflick.es.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AfColors.Muted
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        AfPrimaryButton("Entrar", onOpenLogin)
+                    }
                 }
             }
 
-            MyAnimeScreenContent(
-                tabs = tabs,
-                selectedTabIndex = selectedTab,
-                onSelectTab = { selectedTab = it },
-                stateForPage = stateForPage,
-                onClickItem = { _, _ -> /* no-op preview */ },
-                emptyMessage = "Sin animes en esta sección"
-            )
+            when {
+                loading -> items(6) { PosterPlaceholder() }
+                items.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState(
+                        title = "Nada por aquí",
+                        description = tab.empty,
+                        actionLabel = "Explorar animes",
+                        onAction = onExplore
+                    )
+                }
+                else -> items(items, key = { it.anime.slug }) { (anime, badge) ->
+                    AnimePosterCard(
+                        title = anime.title,
+                        coverUrl = anime.cover,
+                        chips = listOfNotNull(badge ?: prettyType(anime.type), anime.rating.takeIf { it.isNotBlank() && it != "N/A" }?.let { "⭐ $it" }),
+                        onClick = { viewModel.loadEpisodes(anime) }
+                    )
+                }
+            }
         }
     }
 }
+
+fun FollowedAnime.toAnimeSearchedFollowed() = AnimeSearched(title, cover, slug, rating, type)
+fun CompletedAnime.toAnimeSearchedCompleted() = AnimeSearched(title, cover, slug, rating, type)
+fun PausedAnime.toAnimeSearchedPaused() = AnimeSearched(title, cover, slug, rating, type)

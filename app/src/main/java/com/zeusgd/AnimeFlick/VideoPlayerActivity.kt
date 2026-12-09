@@ -30,6 +30,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var currentSlug: String = ""
     private var server: String = "";
     private val animeViewModel: AnimeViewModel by viewModels()
+    private val authViewModel: com.zeusgd.AnimeFlick.ui.auth.AuthViewModel by viewModels()
     private lateinit var loading: View
     private lateinit var loadingScrim: View
     private lateinit var touchBlocker: View
@@ -208,6 +209,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         // Actualiza estado actual
         currentSlug = p.slug
         server = p.server
+        // El siguiente episodio cuenta como visto, igual que al abrirlo desde la ficha
+        animeViewModel.markEpisodeSeen(this, p.slug)
+        val prefs = getSharedPreferences("auth_prefs", MODE_PRIVATE)
+        if (prefs.getString("access_token", null) != null) {
+            authViewModel.checkLoginStatus(prefs)
+            authViewModel.addWatchedEpisode(p.slug, this)
+        }
     }
 
     private fun loadUrlHeaders(url: String, headers: Map<String, String>) {

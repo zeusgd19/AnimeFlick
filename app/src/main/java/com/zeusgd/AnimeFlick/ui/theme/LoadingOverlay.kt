@@ -1,6 +1,12 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -27,13 +33,22 @@ fun LoadingOverlayContent(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = backgroundAlpha)),
+            .background(Color.Black.copy(alpha = backgroundAlpha + 0.2f))
+            // Bloquea los toques mientras carga
+            .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .clip(Shape2xl)
+                .background(com.zeusgd.AnimeFlick.ui.visuals.AfColors.Card)
+                .border(1.dp, com.zeusgd.AnimeFlick.ui.visuals.AfColors.Border, Shape2xl)
+                .padding(horizontal = 28.dp, vertical = 20.dp)
+        ) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
             Spacer(modifier = Modifier.height(12.dp))
-            Text(text, color = Color.White)
+            Text(text, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
         }
     }
 }

@@ -15,4 +15,10 @@
     <string name="explorer">Explorar</string>
     <string name="season">Temporada</string>
     <string name="settings">Ajustes</string>
+
+    <string name="nav_home">Inicio</string>
+    <string name="nav_explore">Explorar</string>
+    <string name="nav_airing">Emisión</string>
+    <string name="nav_mylist">Mi lista</string>
+    <string name="nav_profile">Perfil</string>
 </resources>

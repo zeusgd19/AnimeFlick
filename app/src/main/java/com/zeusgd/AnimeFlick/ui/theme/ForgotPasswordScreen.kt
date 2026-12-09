@@ -42,7 +42,7 @@ fun ForgotPasswordScreenContent(
     onBackLogin: () -> Unit
 ) {
     val gradient = Brush.verticalGradient(
-        listOf(Color(0xFF111111), Color(0xFF1E1E1E), Color(0xFF232323))
+        listOf(Color(0xFF0A0A0A), Color(0xFF0A0A0A))
     )
 
 

@@ -1,9 +1,9 @@
 package com.zeusgd.AnimeFlick.network
 
+import com.zeusgd.AnimeFlick.BuildConfig
 import com.zeusgd.AnimeFlick.LibreTranslateApi
 import com.zeusgd.AnimeFlick.data.remote.SupabaseApiService
 import okhttp3.Cache
-import okhttp3.CacheControl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -12,21 +12,33 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object RetrofitInstance {
-    private const val BASE_URL = "https://animeflick.com/"
-    private const val BASE_URL2 = "https://zeusgd19.pythonanywhere.com/"
 
-    // Cache de 10 MB en disco para evitar llamadas repetidas a Vercel
+    private val userAgent = "AnimeFlick-Android/${BuildConfig.VERSION_NAME}"
+
     private val cacheDir: File by lazy {
         File(System.getProperty("java.io.tmpdir") ?: "/tmp", "animeflick_http_cache")
     }
-    private val cache: Cache by lazy { Cache(cacheDir, 10L * 1024 * 1024) } // 10 MB
+    private val cache: Cache by lazy { Cache(cacheDir, 20L * 1024 * 1024) } // 20 MB
 
-    // Interceptor que añade Cache-Control a las respuestas si el servidor no lo incluye
-    private val cacheInterceptor = Interceptor { chain ->
-        val response = chain.proceed(chain.request())
-        // Si el servidor ya envía Cache-Control, lo respetamos.
-        // Si no, forzamos un cache de 5 minutos en el cliente.
-        if (response.header("Cache-Control").isNullOrEmpty()) {
+    private val userAgentInterceptor = Interceptor { chain ->
+        chain.proceed(
+            chain.request().newBuilder()
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+                .build()
+        )
+    }
+
+    /**
+     * La web ya manda Cache-Control en cada endpoint de catálogo (5–60 min).
+     * Solo si una respuesta GET correcta llega sin cabecera le damos 5 minutos.
+     */
+    private val catalogCacheInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (request.method == "GET" && response.isSuccessful &&
+            response.header("Cache-Control").isNullOrEmpty()
+        ) {
             response.newBuilder()
                 .header("Cache-Control", "public, max-age=300")
                 .removeHeader("Pragma")
@@ -36,19 +48,30 @@ object RetrofitInstance {
         }
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
+    /** Cliente del catálogo (web): con caché en disco. */
+    private val catalogClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cache(cache)
-            .addNetworkInterceptor(cacheInterceptor)
+            .addInterceptor(userAgentInterceptor)
+            .addNetworkInterceptor(catalogCacheInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Cliente del backend de usuarios: sin caché (datos personales y siempre frescos). */
+    private val userClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor(userAgentInterceptor)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .build()
     }
 
     val api: AnimeApiService by lazy {
         Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .client(okHttpClient)
+            .baseUrl(ApiConfig.WEB_BASE)
+            .client(catalogClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AnimeApiService::class.java)
@@ -56,16 +79,18 @@ object RetrofitInstance {
 
     val pyhtonApiSupabase: SupabaseApiService by lazy {
         Retrofit.Builder()
-            .baseUrl(BASE_URL2)
-            .client(okHttpClient)
+            .baseUrl(ApiConfig.USER_API_BASE)
+            .client(userClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(SupabaseApiService::class.java)
     }
 
-    val translateApi: LibreTranslateApi = Retrofit.Builder()
-        .baseUrl("https://webapi.laratranslate.com/") // o tu instancia si montas una
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-        .create(LibreTranslateApi::class.java)
+    val translateApi: LibreTranslateApi by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://webapi.laratranslate.com/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(LibreTranslateApi::class.java)
+    }
 }

@@ -15,4 +15,10 @@
     <string name="explorer">Explorer</string>
     <string name="season">Saison</string>
     <string name="settings">Paramètres</string>
+
+    <string name="nav_home">Accueil</string>
+    <string name="nav_explore">Explorer</string>
+    <string name="nav_airing">En diffusion</string>
+    <string name="nav_mylist">Ma liste</string>
+    <string name="nav_profile">Profil</string>
 </resources>

@@ -1,352 +1,171 @@
 package com.zeusgd.AnimeFlick.ui.theme
 
-import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RemoveDone
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.zeusgd.AnimeFlick.VideoPlayerActivity
-import com.zeusgd.AnimeFlick.ui.auth.AuthViewModel
-import com.zeusgd.AnimeFlick.viewmodel.AnimeViewModel
-import java.util.Locale
+import com.zeusgd.AnimeFlick.model.Episode
+import com.zeusgd.AnimeFlick.ui.visuals.AfColors
 
-// ----------------------
-// UI Model
-// ----------------------
-data class EpisodeUi(
-    val slug: String,
-    val number: Int,
-    val seen: Boolean
-)
+/*
+ * Lista de episodios de la ficha (EpisodeList.tsx + episode-pill.tsx de la web).
+ * Tocar un episodio abre los servidores; el ojo marca o desmarca "visto".
+ */
 
-// ----------------------
-// Pure UI
-// ----------------------
 @Composable
-fun EpisodeTabContent(
-    episodes: List<EpisodeUi>,
-    isLoading: Boolean,
-    isReversed: Boolean,
+fun EpisodesToolbar(
+    total: Int,
+    seenCount: Int,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    reversed: Boolean,
     onToggleOrder: () -> Unit,
-    onClickEpisode: (index: Int) -> Unit,
-    serverDialogIndex: Int?,                 // índice del episodio con diálogo abierto; null si cerrado
-    servers: List<String>?,
-    isLoadingServers: Boolean,
-    onSelectServer: (server: String) -> Unit,
-    onDismissServerDialog: () -> Unit,
-    videoOptions: List<String>?,             // null = cerrado; lista = abierto
-    onSelectVideoQuality: (index: Int) -> Unit,
-    onDismissVideoOptions: () -> Unit,
-    errorMessage: String?,                   // para snackbars
-    onConsumeError: () -> Unit,
-    episodeLabel: String = "Episodio"        // texto pre-localizado
+    allSeen: Boolean,
+    onToggleAll: () -> Unit,
+    nextEpisode: Episode?,
+    onContinue: (Episode) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    // Mostrar snackbar en cuanto llegue un error y ¡consumirlo!
-    LaunchedEffect(errorMessage) {
-        errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            onConsumeError()
-        }
-    }
-
-    Scaffold(
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.End
-            ) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Episodios", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (total == 0) "Sin episodios disponibles" else "$seenCount de $total vistos",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AfColors.Muted
+                )
+            }
+            if (total > 0) {
+                IconButton(onClick = onToggleAll) {
+                    Icon(
+                        if (allSeen) Icons.Default.RemoveDone else Icons.Default.DoneAll,
+                        contentDescription = if (allSeen) "Desmarcar todos" else "Marcar todos como vistos",
+                        tint = AfColors.Muted
+                    )
+                }
                 IconButton(onClick = onToggleOrder) {
                     Icon(
-                        imageVector = Icons.Filled.SwapVert,
-                        contentDescription = "Invertir orden",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        Icons.Default.SwapVert,
+                        contentDescription = if (reversed) "Orden ascendente" else "Orden descendente",
+                        tint = if (reversed) AfColors.Foreground else AfColors.Muted
                     )
                 }
             }
         }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                itemsIndexed(episodes) { index, ep ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isLoading) { onClickEpisode(index) }
-                            .padding(vertical = 12.dp, horizontal = 12.dp),
-                        contentAlignment = Alignment.TopStart
-                    ) {
-                        val label = episodeLabel.lowercase(Locale.ROOT)
-                            .replaceFirstChar { it.uppercaseChar() }
-                        Text(
-                            text = "$label ${ep.number}",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (ep.seen) Color.Red else MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                }
-            }
-
-            // Overlay de carga
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.5f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("Cargando episodio...", color = Color.White)
-                    }
-                }
-            }
-
-            // Diálogo de servidores
-            serverDialogIndex?.let {
-                AlertDialog(
-                    onDismissRequest = onDismissServerDialog,
-                    confirmButton = {},
-                    title = { Text("Elegir servidor") },
-                    text = {
-                        if (isLoadingServers) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        } else if (servers.isNullOrEmpty()) {
-                            Text("No se encontraron servidores disponibles.")
-                        } else {
-                            Column {
-                                servers.forEach { server ->
-                                    Button(
-                                        onClick = { onSelectServer(server) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        Text(server)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                )
-            }
-
-            // Diálogo de calidades
-            videoOptions?.let { opts ->
-                AlertDialog(
-                    onDismissRequest = onDismissVideoOptions,
-                    confirmButton = {},
-                    title = { Text("Elige calidad") },
-                    text = {
-                        Column {
-                            opts.forEachIndexed { idx, q ->
-                                Button(
-                                    onClick = { onSelectVideoQuality(idx) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                ) {
-                                    Text(q)
-                                }
-                            }
-                        }
-                    }
-                )
-            }
+        if (total > 0) {
+            LinearProgressIndicator(
+                progress = { if (total == 0) 0f else seenCount.toFloat() / total },
+                color = AfColors.Foreground,
+                trackColor = AfColors.Accent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+            )
+        }
+        if (nextEpisode != null) {
+            AfPrimaryButton(
+                text = if (seenCount == 0) "Empezar: Episodio ${nextEpisode.number}" else "Continuar: Episodio ${nextEpisode.number}",
+                icon = Icons.Default.PlayArrow,
+                onClick = { onContinue(nextEpisode) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (total > 24) {
+            AfTextField(
+                value = query,
+                onValueChange = { v -> onQueryChange(v.filter { it.isDigit() }.take(5)) },
+                label = "Buscar episodio",
+                placeholder = "Número de episodio",
+                keyboardType = KeyboardType.Number,
+                leadingIcon = Icons.Default.Search
+            )
         }
     }
 }
 
-// ----------------------
-// Wrapper
-// ----------------------
-@Composable
-fun EpisodeTab(viewModel: AnimeViewModel, authViewModel: AuthViewModel) {
-    val context = LocalContext.current
-
-    // Orden actual
-    var isReversed by remember { mutableStateOf(false) }
-    val baseList = viewModel.episodeList
-    val listForUi = if (isReversed) baseList.asReversed() else baseList
-
-    // Episodios vistos (una sola colección, no por item)
-    val seenEpisodes by viewModel.isEpisodeSeenFlow(context)
-        .collectAsState(initial = emptySet())
-
-    // Lista UI
-    val episodesUi = remember(listForUi, seenEpisodes) {
-        listForUi.map { e -> EpisodeUi(e.slug, e.number, e.slug in seenEpisodes) }
+fun LazyListScope.episodeItems(
+    episodes: List<Episode>,
+    seen: Set<String>,
+    onPlay: (Episode) -> Unit,
+    onToggleSeen: (Episode, Boolean) -> Unit
+) {
+    items(episodes, key = { "ep-" + it.slug }) { ep ->
+        EpisodePill(
+            episode = ep,
+            isSeen = ep.slug in seen,
+            onPlay = { onPlay(ep) },
+            onToggleSeen = { onToggleSeen(ep, ep.slug !in seen) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
     }
-
-    // Error
-    val errorMessage = viewModel.errorMessage
-
-    // Diálogo de servidores: se abre si hay selectedEpisode
-    val selected = viewModel.selectedEpisode
-    val serverDialogIndex = selected?.let { sel ->
-        listForUi.indexOfFirst { it.slug == sel.slug }.takeIf { it >= 0 }
-    }
-
-    // Opciones de vídeo (si no es null => abrir)
-    val videoOptionsState = viewModel.videoOptions.value
-    val videoQualities = videoOptionsState?.map { it.quality }
-
-    // Label localizable para "Episodio"
-    val episodeLabel = "Episodio"
-
-    val isLoggedIn by authViewModel.isLoggedIn.collectAsState()
-
-
-    EpisodeTabContent(
-        episodes = episodesUi,
-        isLoading = viewModel.isLoadingEpisode,
-        isReversed = isReversed,
-        onToggleOrder = { isReversed = !isReversed },
-        onClickEpisode = { idx ->
-            val e = listForUi[idx]
-            if (e.slug !in seenEpisodes) {
-                viewModel.onEpisodeSelected(e)
-                viewModel.markEpisodeSeen(context, e.slug)
-                if(isLoggedIn) {
-                    authViewModel.addWatchedEpisode(e.slug, context)
-                }
-            } else {
-                viewModel.unmarkEpisodeSeen(context, e.slug)
-                if(isLoggedIn) {
-                    authViewModel.deleteWatchedEpisode(e.slug, context)
-                }
-            }
-        },
-        serverDialogIndex = serverDialogIndex,
-        servers = viewModel.availableServers?.map { it.name },
-        isLoadingServers = viewModel.isLoadingServers,
-        onSelectServer = { server ->
-            viewModel.clearSelectedEpisode()
-            // Dispara la carga de opciones de vídeo para ese server
-            selected?.let { ep ->
-                viewModel.onEpisodeClick(context, ep.slug, server, false)
-            }
-        },
-        onDismissServerDialog = { viewModel.clearSelectedEpisode() },
-        videoOptions = videoQualities,
-        onSelectVideoQuality = { optIndex ->
-            videoOptionsState?.getOrNull(optIndex)?.let { option ->
-                viewModel.clearVideoOptions()
-                val intent = Intent(context, VideoPlayerActivity::class.java).apply {
-                    putExtra("videoUrl", option.url)
-                    putExtra("headers", HashMap(option.headers))
-                }
-                context.startActivity(intent)
-            }
-        },
-        onDismissVideoOptions = { viewModel.clearVideoOptions() },
-        errorMessage = errorMessage,
-        onConsumeError = { viewModel.clearError() },
-        episodeLabel = episodeLabel.toString()
-    )
 }
 
-// ----------------------
-// Previews
-// ----------------------
-@Preview(showBackground = true, showSystemUi = true, name = "Episodes - Normal")
 @Composable
-fun EpisodeTabPreview_Normal() {
-    val sample = List(12) { i ->
-        EpisodeUi(slug = "ep-$i", number = i + 1, seen = i % 3 == 0)
+fun EpisodePill(
+    episode: Episode,
+    isSeen: Boolean,
+    onPlay: () -> Unit,
+    onToggleSeen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(Shape2xl)
+            .background(if (isSeen) AfColors.Card.copy(alpha = 0.6f) else AfColors.Card)
+            .border(1.dp, AfColors.Border, Shape2xl)
+            .clickable(onClick = onPlay)
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Episodio ${episode.number}",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isSeen) AfColors.Muted else AfColors.Foreground
+            )
+            Text(
+                if (isSeen) "Visto" else "Sin ver",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isSeen) AfColors.Success.copy(alpha = 0.8f) else AfColors.MutedDim
+            )
+        }
+        IconButton(onClick = onToggleSeen) {
+            Icon(
+                if (isSeen) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                contentDescription = if (isSeen) "Marcar como no visto" else "Marcar como visto",
+                tint = if (isSeen) AfColors.Success else AfColors.MutedDim
+            )
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(ShapeXl)
+                .background(AfColors.Foreground)
+                .clickable(onClick = onPlay),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.PlayArrow, "Ver", tint = AfColors.Background)
+        }
     }
-    EpisodeTabContent(
-        episodes = sample,
-        isLoading = false,
-        isReversed = false,
-        onToggleOrder = {},
-        onClickEpisode = {},
-        serverDialogIndex = null,
-        servers = listOf("YourUpload", "Stape", "Okru", "SW", "Mega"),
-        isLoadingServers = false,
-        onSelectServer = {},
-        onDismissServerDialog = {},
-        videoOptions = null,
-        onSelectVideoQuality = {},
-        onDismissVideoOptions = {},
-        errorMessage = null,
-        onConsumeError = {},
-        episodeLabel = "Episodio"
-    )
-}
-
-@Preview(showBackground = true, showSystemUi = true, name = "Episodes - Loading + Dialogs")
-@Composable
-fun EpisodeTabPreview_Loading_Dialogs() {
-    val sample = List(5) { i ->
-        EpisodeUi(slug = "ep-$i", number = i + 1, seen = i == 0)
-    }
-    EpisodeTabContent(
-        episodes = sample,
-        isLoading = true,
-        isReversed = true,
-        onToggleOrder = {},
-        onClickEpisode = {},
-        serverDialogIndex = 1,
-        servers = listOf("YourUpload", "Stape", "Okru", "SW", "Mega"),
-        isLoadingServers = false,
-        onSelectServer = {},
-        onDismissServerDialog = {},
-        videoOptions = listOf("1080p", "720p", "480p"),
-        onSelectVideoQuality = {},
-        onDismissVideoOptions = {},
-        errorMessage = "Error de ejemplo",
-        onConsumeError = {},
-        episodeLabel = "Episodio"
-    )
 }
