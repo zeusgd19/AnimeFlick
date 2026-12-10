@@ -162,6 +162,8 @@ fun MainAnimeScreen(
         Modifier
             .fillMaxSize()
             .background(AfColors.Background)
+            // Deja libre la barra de estado (hora, batería), el recorte de la cámara y la barra de navegación
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
     ) {
         when {
             showLoginScreen -> LoginScreen(

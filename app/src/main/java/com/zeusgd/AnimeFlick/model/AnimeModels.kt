@@ -59,10 +59,12 @@ data class Server(
     val isDub: Boolean get() = variant.equals("DUB", ignoreCase = true)
     val variantLabel: String get() = if (isDub) "DUB" else "SUB"
 
-    /** Enlace que sabemos reproducir: el embed o, para Mega, el de descarga. */
+    /**
+     * Enlace que sabemos reproducir en el reproductor nativo: el embed.
+     * (Mega, 1Fichier o TransferIt solo dan descarga y no se pueden ver en streaming.)
+     */
     val playableUrl: String?
-        get() = embed?.takeIf { it.isNotBlank() }
-            ?: download?.takeIf { name.equals("mega", ignoreCase = true) && it.isNotBlank() }
+        get() = embed?.takeIf { it.isNotBlank() && !it.contains("mega.nz", ignoreCase = true) }
 
     val key: String get() = "$name|$variantLabel"
 }
@@ -157,7 +159,10 @@ fun episodeNumberFromSlug(episodeSlug: String): Int? =
 /** "sousou-no-frieren" -> "Sousou No Frieren" (para cuando solo tenemos el slug). */
 fun slugToTitle(slug: String): String =
     slug.split('-').filter { it.isNotBlank() }
-        .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        .joinToString(" ") { w ->
+            // Números romanos de temporada (II, III, IV…) en mayúsculas
+            if (w.matches(Regex("(?i)[ivx]{2,4}"))) w.uppercase() else w.replaceFirstChar { it.uppercase() }
+        }
 
 /** Tipo legible como en la web. */
 fun prettyType(type: String?): String = when (type?.lowercase()) {

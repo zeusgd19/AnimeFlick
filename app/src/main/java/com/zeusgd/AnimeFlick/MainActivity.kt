@@ -3,7 +3,9 @@ package com.zeusgd.AnimeFlick
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
@@ -27,13 +29,15 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(LanguageManager.applyLocale(newBase))
     }
 
-    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Barras del sistema del mismo negro que la web
-        window.statusBarColor = AfColors.Background.toArgb()
-        window.navigationBarColor = AfColors.Background.toArgb()
+        // Pantalla de borde a borde en todas las versiones (en Android 15 es obligatorio):
+        // la interfaz reserva el hueco de la barra de estado y la de navegación con insets.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AfColors.Background.toArgb()),
+            navigationBarStyle = SystemBarStyle.dark(AfColors.Background.toArgb())
+        )
 
         setContent {
             AnimeFlickTheme {

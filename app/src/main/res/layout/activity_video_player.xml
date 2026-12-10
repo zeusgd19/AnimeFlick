@@ -12,15 +12,65 @@
         app:controller_layout_id="@layout/exo_player_controls"
         app:resize_mode="fit"
         app:use_controller="true"
+        app:show_buffering="when_playing"
+        app:show_timeout="3500"
         android:layout_gravity="center"
         android:background="#000000" />
 
-    <WebView
-        android:id="@+id/webview_player"
+    <!-- Reproductor del servidor (solo si no arranca solo): el usuario pulsa play y pasamos a ExoPlayer -->
+    <FrameLayout
+        android:id="@+id/web_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone"
-        android:background="#000000" />
+        android:background="#000000"
+        android:visibility="gone">
+
+        <WebView
+            android:id="@+id/webview_player"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/web_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_player_chip"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:text="Pulsa ▶ en el vídeo: se abrirá en el reproductor de AnimeFlick"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/web_close"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="8dp"
+            android:background="@drawable/bg_player_round"
+            android:contentDescription="Volver"
+            android:src="@drawable/ic_player_back" />
+    </FrameLayout>
+
+    <!-- Mensaje de estado (cambio de servidor, errores) -->
+    <TextView
+        android:id="@+id/player_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/bg_player_chip"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:visibility="gone" />
 
     <View
         android:id="@+id/loading_scrim"

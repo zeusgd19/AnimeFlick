@@ -87,9 +87,13 @@ class AnimeViewModel(
     /** Variante preferida (SUB/DUB); se recuerda entre episodios como en la web. */
     var preferredVariant by mutableStateOf("SUB")
 
-    /** Orden de prueba para reproducción automática ("siguiente episodio"). */
+    /**
+     * Orden de prueba para la reproducción automática (siguiente episodio o servidor caído):
+     * primero los que se extraen sin WebView y son más estables.
+     */
     private val preferredServers = listOf(
-        "HLS", "YourUpload", "StreamTape", "Stape", "SW", "StreamWish", "Okru", "Mega"
+        "HLS", "YourUpload", "StreamTape", "Stape", "Voe", "MP4Upload", "Byse",
+        "UPNShare", "SW", "StreamWish", "Okru"
     )
 
     private val _videoOptions = mutableStateOf<List<VideoExtractor.Option>?>(null)
@@ -155,7 +159,9 @@ class AnimeViewModel(
         val url: String,
         val headers: Map<String, String>,
         val slug: String,
-        val server: String
+        val server: String,
+        /** "Nombre|SUB" o "Nombre|DUB", para no volver a probarlo si falla. */
+        val key: String = server
     )
 
     init {
@@ -663,32 +669,36 @@ class AnimeViewModel(
         emptyList()
     }
 
+    /**
+     * Busca el primer servidor del episodio que dé un vídeo reproducible en el reproductor nativo.
+     * Prueba primero la variante preferida (SUB/DUB) y salta los servidores de [exclude].
+     */
     suspend fun findPlayableForSlug(
         episodeSlug: String,
         serverOrder: List<String> = preferredServers,
         context: Context,
-        variant: String = preferredVariant
+        variant: String = preferredVariant,
+        exclude: Set<String> = emptySet()
     ): Playable? {
-        val all = getEmbedPlayerEpisode(episodeSlug)
-        // Primero la variante preferida y, si no hay, la otra
-        val ordered = all.sortedBy { if (it.variantLabel == variant) 0 else 1 }
+        val all = getEmbedPlayerEpisode(episodeSlug).filter { it.key !in exclude }
+        val rank = { srv: Server ->
+            serverOrder.indexOfFirst { it.equals(srv.name, ignoreCase = true) }.let { if (it < 0) serverOrder.size else it }
+        }
+        // Variante preferida primero; dentro de cada una, el orden de servidores
+        val ordered = all.sortedWith(compareBy<Server>({ if (it.variantLabel == variant) 0 else 1 }, rank))
 
-        for (srv in serverOrder) {
-            for (server in ordered.filter { it.name.equals(srv, ignoreCase = true) }) {
-                val url = server.playableUrl ?: continue
-
-                if (srv.equals("okru", ignoreCase = true)) {
-                    val candidate = VideoExtractor.extractOkruVideo(url).firstOrNull() ?: continue
-                    if (isVideoPlayable(candidate.url, candidate.headers)) {
-                        return Playable(candidate.url, candidate.headers, episodeSlug, server.name)
-                    }
-                    continue
+        for (server in ordered) {
+            val url = server.playableUrl ?: continue
+            if (server.name.equals("okru", ignoreCase = true)) {
+                val candidate = VideoExtractor.extractOkruVideo(url).firstOrNull() ?: continue
+                if (isVideoPlayable(candidate.url, candidate.headers)) {
+                    return Playable(candidate.url, candidate.headers, episodeSlug, server.name, server.key)
                 }
-
-                val mp4 = VideoExtractor.extract(server.name, url, context) ?: continue
-                if (mp4.first.startsWith("file://") || isVideoPlayable(mp4.first, mp4.second)) {
-                    return Playable(mp4.first, mp4.second, episodeSlug, server.name)
-                }
+                continue
+            }
+            val video = VideoExtractor.extract(server.name, url, context) ?: continue
+            if (video.first.startsWith("file://") || isVideoPlayable(video.first, video.second)) {
+                return Playable(video.first, video.second, episodeSlug, server.name, server.key)
             }
         }
         return null
@@ -728,7 +738,7 @@ class AnimeViewModel(
                 try {
                     val next = nextEpisodeSlug(episodeSlug) ?: return@launch
                     val playable = findPlayableForSlug(next, preferredServers, context)
-                    if (playable != null) startPlayer(context, playable.url, playable.headers, next, playable.server, false)
+                    if (playable != null) startPlayer(context, playable.url, playable.headers, next, playable.server, setOf(playable.key))
                     else Toast.makeText(context, "No se puede reproducir el siguiente episodio", Toast.LENGTH_SHORT).show()
                 } finally {
                     isLoadingEpisode = false
@@ -747,35 +757,34 @@ class AnimeViewModel(
             isLoadingEpisode = true
             errorMessage = null
             try {
-                if (embedUrl.isNullOrEmpty()) throw Exception("No se encontró el servidor '$server'")
-
-                if (server.equals("okru", ignoreCase = true)) {
+                if (server.equals("okru", ignoreCase = true) && !embedUrl.isNullOrEmpty()) {
                     val options = VideoExtractor.extractOkruVideo(embedUrl)
-                    if (options.isEmpty()) throw Exception("No se pudo extraer el enlace de Okru")
-                    _videoOptions.value = options
-                    return@launch
+                    if (options.isNotEmpty()) {
+                        _videoOptions.value = options
+                        return@launch
+                    }
                 }
 
-                if (server.equals("mega", ignoreCase = true)) {
-                    val mp4 = VideoExtractor.extract(server, embedUrl, context)
-                        ?: throw Exception("No se pudo extraer el enlace de Mega")
-                    startPlayer(context, mp4.first, mp4.second, episodeSlug, server, false)
-                    return@launch
-                }
-
-                val extracted = VideoExtractor.extract(server, embedUrl, context)
+                // 1. El servidor elegido
+                val chosenKey = "$server|$preferredVariant"
+                val extracted = embedUrl?.let { VideoExtractor.extract(server, it, context) }
                 if (extracted != null) {
-                    startPlayer(context, extracted.first, extracted.second, episodeSlug, server, false)
-                } else {
-                    // Enlace directo -> ExoPlayer; página HTML sin extractor -> WebView protegido
-                    val isDirect = embedUrl.startsWith("file://") || embedUrl.contains(".m3u8") || embedUrl.contains(".mp4")
-                    startPlayer(context, embedUrl, emptyMap(), episodeSlug, server, isWebView = !isDirect)
+                    startPlayer(context, extracted.first, extracted.second, episodeSlug, server, setOf(chosenKey))
+                    return@launch
                 }
+
+                // 2. No arranca solo (p. ej. pide pulsar "play" o verificar que eres una persona):
+                //    abrimos su reproductor para que el usuario pulse play; el vídeo pasa a ExoPlayer.
+                if (!embedUrl.isNullOrEmpty() && embedUrl.startsWith("http")) {
+                    startPlayer(context, "", emptyMap(), episodeSlug, server, setOf(chosenKey), embedUrl = embedUrl)
+                    return@launch
+                }
+                throw Exception("No se pudo abrir $server")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("EPISODE_CLICK", "Error al abrir el episodio", e)
-                Toast.makeText(context, "Error al cargar el episodio", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, e.message ?: "Error al cargar el episodio", Toast.LENGTH_LONG).show()
                 errorMessage = e.message ?: "Error al reproducir el episodio"
             } finally {
                 isLoadingEpisode = false
@@ -789,14 +798,16 @@ class AnimeViewModel(
         headers: Map<String, String>,
         episodeSlug: String,
         server: String,
-        isWebView: Boolean
+        triedServers: Set<String> = emptySet(),
+        embedUrl: String? = null
     ) {
         val intent = Intent(context, VideoPlayerActivity::class.java).apply {
-            putExtra("videoUrl", url)
+            if (embedUrl != null) putExtra("embedUrl", embedUrl) else putExtra("videoUrl", url)
             putExtra("headers", HashMap(headers))
             putExtra("currentSlug", episodeSlug)
             putExtra("currentServer", server)
-            putExtra("isWebView", isWebView)
+            putExtra("variant", preferredVariant)
+            putStringArrayListExtra("triedServers", ArrayList(triedServers))
         }
         context.startActivity(intent)
     }

@@ -211,6 +211,25 @@ object VideoExtractor {
         }
     }
 
+    /** MP4Upload pone el enlace directo del .mp4 en el HTML del embed: no hace falta WebView. */
+    suspend fun extractMp4UploadVideo(url: String): Pair<String, Map<String, String>>? =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", WebSniffExtractor.USER_AGENT)
+                    .header("Referer", "https://www.mp4upload.com/")
+                    .build()
+                val html = OkHttpClient().newCall(request).execute().use { it.body?.string().orEmpty() }
+                val video = Regex("""src\s*[:=]\s*["'](https?://[^"']+\.mp4(?:\?[^"']*)?)["']""").find(html)?.groupValues?.get(1)
+                    ?: return@withContext null
+                Pair(video, mapOf("Referer" to "https://www.mp4upload.com/", "User-Agent" to WebSniffExtractor.USER_AGENT))
+            } catch (e: Exception) {
+                Log.w("MP4Upload", "No se pudo extraer", e)
+                null
+            }
+        }
+
     data class Option(
         val name: String,              // Nombre del servidor o del anime
         val quality: String,           // Ej: "480p", "720p"
@@ -250,35 +269,30 @@ object VideoExtractor {
             }
         }
 
+    /**
+     * Devuelve la URL directa del vídeo (m3u8/mp4) y sus cabeceras para ExoPlayer.
+     * 1. Extractor rápido específico (sin WebView) si existe para ese servidor.
+     * 2. Si no hay o falla: WebSniffExtractor, que abre el reproductor del servidor en un
+     *    WebView oculto y captura el vídeo real. Así cualquier servidor con embed se ve nativo.
+     */
     suspend fun extract(server: String, embedUrl: String, context: Context): Pair<String, Map<String, String>>? {
         val serverLower = server.lowercase()
-        
-        // 1. Intentamos por el nombre explícito del servidor
-        val result = when (serverLower) {
-            "yourupload" -> extractYourUploadVideo(embedUrl, context)
-            "stape", "streamtape" -> extractStapeVideo(embedUrl, context)
-            "sw", "streamwish" -> extractStreamWishVideo(embedUrl, context)
-            "mega" -> extractMegaVideo(embedUrl)
-            "upnshare", "upn" -> null // Forzamos el fallback al WebView visible "Sandboxed"
-            "hls" -> {
-                if (embedUrl.contains("zilla-networks", ignoreCase = true)) {
-                    extractZillaNetworksVideo(embedUrl, context)
-                } else null
+        val url = embedUrl.lowercase()
+
+        val fast = runCatching {
+            when {
+                url.contains("zilla-networks") -> extractZillaNetworksVideo(embedUrl, context)
+                serverLower == "yourupload" || url.contains("yourupload") -> extractYourUploadVideo(embedUrl, context)
+                serverLower in setOf("stape", "streamtape") || url.contains("streamtape") -> extractStapeVideo(embedUrl, context)
+                serverLower == "mp4upload" || url.contains("mp4upload") -> extractMp4UploadVideo(embedUrl)
+                serverLower in setOf("sw", "streamwish") || url.contains("streamwish") || url.contains("strwish") -> extractStreamWishVideo(embedUrl, context)
+                else -> null
             }
-            else -> null
-        }
-        
-        if (result != null) return result
-        
-        // 2. Si el nombre del servidor es genérico (ej. "TioAnime"), buscamos por el dominio de la URL
-        return when {
-            embedUrl.contains("yourupload", ignoreCase = true) -> extractYourUploadVideo(embedUrl, context)
-            embedUrl.contains("streamtape", ignoreCase = true) || embedUrl.contains("stape", ignoreCase = true) -> extractStapeVideo(embedUrl, context)
-            embedUrl.contains("streamwish", ignoreCase = true) || embedUrl.contains("strwish", ignoreCase = true) || embedUrl.contains("sw", ignoreCase = true) -> extractStreamWishVideo(embedUrl, context)
-            embedUrl.contains("mega.nz", ignoreCase = true) -> extractMegaVideo(embedUrl)
-            embedUrl.contains("zilla-networks", ignoreCase = true) -> extractZillaNetworksVideo(embedUrl, context)
-            embedUrl.contains("uns.bio", ignoreCase = true) || embedUrl.contains("upnshare", ignoreCase = true) -> null // Fallback a WebView visible
-            else -> null
-        }
+        }.getOrNull()
+        if (fast != null) return fast
+
+        // Mega y los enlaces de descarga no tienen reproductor web que capturar
+        if (!embedUrl.startsWith("http") || url.contains("mega.nz")) return null
+        return WebSniffExtractor.extract(embedUrl, context)?.let { it.url to it.headers }
     }
 }
