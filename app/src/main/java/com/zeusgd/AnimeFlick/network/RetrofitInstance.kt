@@ -66,6 +66,21 @@ object RetrofitInstance {
             ?.takeIf { it.isNotBlank() }
 
     /**
+     * Las portadas de AnimeAV1 (también las guardadas en el móvil) se piden a través de la
+     * web, que no sirve las imágenes de series retiradas (DMCA).
+     */
+    fun imageUrl(url: String?): String? =
+        if (url != null && url.startsWith("https://cdn.animeav1.com/")) {
+            ApiConfig.WEB_BASE.trimEnd('/') + "/api/image?url=" + java.net.URLEncoder.encode(url, "UTF-8")
+        } else url
+
+    /** Sesión para las imágenes de nuestra web; nunca se envía a otros servidores. */
+    fun imageAuthorization(url: String?): String? =
+        if (url != null && url.startsWith(ApiConfig.WEB_BASE.trimEnd('/') + "/api/")) {
+            accessToken()?.let { "Bearer $it" }
+        } else null
+
+    /**
      * Envía la sesión a la búsqueda y a las fichas para que la web sepa quién
      * pide los datos: las series retiradas (DMCA) solo se muestran a las
      * cuentas con acceso. Con sesión, búsqueda y fichas van siempre a la red y

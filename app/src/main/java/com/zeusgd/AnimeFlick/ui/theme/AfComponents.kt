@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.zeusgd.AnimeFlick.network.RetrofitInstance
 import coil.request.ImageRequest
 import com.zeusgd.AnimeFlick.ui.visuals.AfColors
 
@@ -307,9 +308,18 @@ fun AfImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop
 ) {
+    val source = RetrofitInstance.imageUrl(url)
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
-            .data(url)
+            .data(source)
+            .apply {
+                RetrofitInstance.imageAuthorization(source)?.let {
+                    setHeader("Authorization", it)
+                    // Caché aparte: sin sesión no se reutilizan portadas vistas con sesión, ni al revés
+                    diskCacheKey("session:$source")
+                    memoryCacheKey("session:$source")
+                }
+            }
             .crossfade(true)
             .build(),
         contentDescription = contentDescription,
