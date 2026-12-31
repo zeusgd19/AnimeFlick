@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.zeusgd.AnimeFlick.network.RetrofitInstance.init(this)
 
         // Pantalla de borde a borde en todas las versiones (en Android 15 es obligatorio):
         // la interfaz reserva el hueco de la barra de estado y la de navegación con insets.

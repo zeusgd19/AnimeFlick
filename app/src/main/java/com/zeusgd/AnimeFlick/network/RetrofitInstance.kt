@@ -3,7 +3,9 @@ package com.zeusgd.AnimeFlick.network
 import com.zeusgd.AnimeFlick.BuildConfig
 import com.zeusgd.AnimeFlick.LibreTranslateApi
 import com.zeusgd.AnimeFlick.data.remote.SupabaseApiService
+import android.content.Context
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -36,7 +38,10 @@ object RetrofitInstance {
     private val catalogCacheInterceptor = Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
-        if (request.method == "GET" && response.isSuccessful &&
+        if (request.header("Authorization") != null) {
+            // Respuestas con sesión (pueden incluir series retiradas): nunca a la caché compartida
+            response.newBuilder().header("Cache-Control", "no-store").build()
+        } else if (request.method == "GET" && response.isSuccessful &&
             response.header("Cache-Control").isNullOrEmpty()
         ) {
             response.newBuilder()
@@ -48,11 +53,48 @@ object RetrofitInstance {
         }
     }
 
+    @Volatile private var appContext: Context? = null
+
+    /** Se llama al arrancar la app para poder leer la sesión guardada. */
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    private fun accessToken(): String? =
+        appContext?.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE)
+            ?.getString("access_token", null)
+            ?.takeIf { it.isNotBlank() }
+
+    /**
+     * Envía la sesión a la búsqueda y a las fichas para que la web sepa quién
+     * pide los datos: las series retiradas (DMCA) solo se muestran a las
+     * cuentas con acceso. Con sesión, búsqueda y fichas van siempre a la red y
+     * no se guardan en caché (ver catalogCacheInterceptor), para no mezclar
+     * respuestas de con y sin sesión.
+     */
+    private val sessionInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val path = request.url.encodedPath
+        val isSearch = path == "/api/search"
+        val token = if (isSearch || path.startsWith("/api/anime/")) accessToken() else null
+        if (token == null) {
+            chain.proceed(request)
+        } else {
+            chain.proceed(
+                request.newBuilder()
+                    .header("Authorization", "Bearer $token")
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .build()
+            )
+        }
+    }
+
     /** Cliente del catálogo (web): con caché en disco. */
     private val catalogClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cache(cache)
             .addInterceptor(userAgentInterceptor)
+            .addInterceptor(sessionInterceptor)
             .addNetworkInterceptor(catalogCacheInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)

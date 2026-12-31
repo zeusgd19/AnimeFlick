@@ -25,6 +25,7 @@ class SplashActivity : AppCompatActivity() {
         }
 
         super.onCreate(savedInstanceState)
+        com.zeusgd.AnimeFlick.network.RetrofitInstance.init(this)
         setContentView(R.layout.activity_splash)
 
         val logoIzquierda: ImageView = findViewById(R.id.logo_izquierda)
